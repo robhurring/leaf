@@ -16,7 +16,7 @@ The host only ever connects out to the relay, so no port is opened on the host's
 | `crates/leaf-app/src/tabbed_share.rs`  | A share per tab: the Share button, the native Share menu, and the bookkeeping of handles                       |
 | `crates/leaf-app/src/recent_shares.rs` | Shares whose tab closed, remembered so the same folder can take the same link back                             |
 | `crates/leaf-protocol/src/relay.rs`    | The host↔relay envelope and `Peer`, `ShareInfo`, `ShareMode`                                                   |
-| `packages/ui/src/share/`               | The viewer page's share path, banner, and Run gate                                                             |
+| `packages/ui/src/share/`               | The share path, banner, Run gate, avatars, presence helpers and the pointers store                             |
 | `packages/ui/src/chrome/`              | The title row's Share button and the shared mark on a tab                                                      |
 
 ## A share per tab
@@ -31,9 +31,9 @@ There is a Share button only when the app has a relay to share through: `LEAF_RE
 
 On success it returns a `ShareHandle`: the id, the host key, the web and app URLs, and two `watch` receivers, one for the current viewers and one for the `LinkStatus` (`Connected`, `Reconnecting`, `Ended`). The handle's methods send commands to the link's task: `set_path` (what the host is reading), `set_git`, and `end`. Dropping the handle without `end()` only closes the link; the relay keeps the share for its grace period, and the same id can be resumed with the key.
 
-The link's task (`Link::run`) loops over connected stretches. While connected it forwards three things to the socket: queued replies from viewer sessions and fetches, engine pushes addressed to one of its viewers' sessions (it subscribes to `Engine::pushes` and picks out its own), and `path` updates. It answers `ping` with `pong`, and treats 60 seconds without hearing anything as a dead link, since the relay pings every 25.
+The link's task (`Link::run`) loops over connected stretches. While connected it forwards to the socket: queued replies from viewer sessions and fetches, engine pushes addressed to one of its viewers' sessions (it subscribes to `Engine::pushes` and picks out its own), the handle's commands (`path`, and the presence sends below), and the latest pending pointer. It answers `ping` with `pong`, and treats 60 seconds without hearing anything as a dead link, since the relay pings every 25.
 
-When the socket goes, `link_lost` reports `Reconnecting`, aborts every raw fetch (the relay forgets them too), and keeps the viewer replies already queued so they go first on the next link. `reconnect` then retries with backoff of 1, 2, 4, 8, 8, … seconds, each time sending `share` with `resume {id, hostKey}`. Back in, it calls `keep_only` with the `viewers` list from `shared`, dropping sessions for viewers the relay no longer has (a restarted relay forgot them and will never send their `left`), and re-sends the current `path`. A permanent refusal ends the share.
+When the socket goes, `link_lost` reports `Reconnecting`, aborts every raw fetch (the relay forgets them too), and keeps the viewer replies already queued so they go first on the next link. `reconnect` then retries with backoff of 1, 2, 4, 8, 8, … seconds, each time sending `share` with `resume {id, hostKey}`. Back in, it calls `keep_only` with the `viewers` list from `shared`, dropping sessions for viewers the relay no longer has (a restarted relay forgot them and will never send their `left`), and re-sends the current `path`, and the slide and canvas when the relay takes them (`Link::resend`). A permanent refusal ends the share.
 
 ## Viewer sessions
 
@@ -41,7 +41,7 @@ On `joined` the link opens a fresh engine session (`Engine::connect`) and spawns
 
 ## What a viewer may do
 
-The host is the authority on what a viewer may do; the relay passes messages through unread. `answer` in `sharing.rs` applies these rules before and after the engine:
+The host is the authority on what a viewer may read; the relay passes file messages through unread. `answer` in `sharing.rs` applies these rules before and after the engine:
 
 - **Read-only messages only.** `allowed` admits `hello`, `list`, `read`, `subscribe`, `unsubscribe`, `search`, `searchText` and `blame`, the `READ_ONLY` list for `ShareMode::ReadOnly`. Anything else gets a `bad_request` error, "not allowed in a shared tab".
 - **No preferences.** A viewer's `preferences` message is dropped silently, and `preferences` is removed from the `welcome` the engine sends back, so a viewer neither sees nor changes the host's settings. The relay removes it too.
@@ -56,9 +56,21 @@ Each share starts with git history hidden. While it is off, `answer` strips `git
 
 Images and media reach viewers over HTTP through the relay (see [relay.md](relay.md) for that side). On `fetch {req, path, range}` the link spawns `serve_fetch`, which locates the file through the engine's source (so the same root and ignore rules apply; a refused path is a 404), opens it with `crate::raw::open` (the same range handling as the app's `leaf-raw://` URLs), sends `fetched` with the status and headers, then reads the file in `CHUNK_BYTES` (256 KiB) pieces, each a binary frame prefixed with the 4-byte `req`, and ends with an empty frame. A `pause` from the relay makes it wait before the next read; `resume` lets it go on; `cancel` aborts it. The socket's outgoing queue holds 32 messages (`OUT_QUEUE`); when it is full, fetches wait, so file bytes never crowd out replies.
 
+## Presence on the host
+
+When the relay's `shared` lists the `presence` capability (checked at start and again after each resume), the handle sends the host's live state as well as its path. Each send is one-way and silent on an older relay, so a new app on an old relay sends nothing it would not understand:
+
+- `set_slide` and `set_stage`: the deck slide and the canvas the host has open, or none. The link remembers both and sends them again after a reconnect.
+- `pointer`: where the host's pointer is on its open canvas. Pointers are coalesced, latest wins: the handle holds one pending value in a `watch` channel, and the link sends whatever is newest when the socket is free, so a pointer waiting behind a large file never queues up a backlog. Whatever was pending while the link was away is discarded on reconnect, since a pointer goes stale.
+- `ink`, `ink_undo`, `ink_clear`: a finished stroke, or taking back the last or all of the host's strokes on one block. Ink sent while the link is away is not kept.
+
+These come from the host's own tab. Its reader sends `slide`, `stage`, `pointer`, `ink`, `inkUndo` and `inkClear` as ordinary client messages through `leaf_send`; `tabbed_share::host_bound` picks them out before they reach the engine, and `from_host_tab` hands them to the tab's `ShareHandle`. A tab that is not shared drops them, except that the app remembers its slide and canvas in `AppState::presentation` (a `Presentation`, forgotten when the tab closes), so a share that starts later announces them at once.
+
+The other way, the link has an inbox for the host's tab. `RelayToHost::Presence` becomes a `presence` server message with the host as `you` (so the host never sees its own avatar), and `RelayToHost::Pointer` becomes a `pointer` from that viewer. `forward_inbox` pushes both to the tab through the same `emit` path as the engine's replies, so the host's reader stores them exactly as a viewer's page would. When the share finishes, the link sends one last, empty `presence`, or the host's tab would keep the last viewers' avatars after the share ended.
+
 ## The Share button and menu
 
-The Share button sits in the window's title row, where a share covering the whole tab belongs. The chrome page calls `leaf_share_button` (`tabbed_share.rs`). For an idle tab it starts a share straight away; otherwise it pops up the app's own native menu at the pointer, because a dropdown in the page would be cut off by the title row's 44-pixel height.
+The Share button sits in the window's title row, where a share covering the whole tab belongs. The chrome page calls `leaf_share_button` (`tabbed_share.rs`). For an idle tab it starts a share straight away; otherwise it pops up the app's own native menu at the pointer, because a dropdown in the page would be cut off by the title row's 44-pixel height. While the tab is shared the button shows its viewers as avatars, up to three and then "+N".
 
 `menu_items` builds the menu from the tab's `TabShare`, and the tests in `tabbed_share.rs` show it as a reader sees it:
 
@@ -79,7 +91,8 @@ Closing a tab, or its window, releases the share rather than ending it (`tabbed_
 The viewer runs the same reader as the app (see [ui.md](ui.md)), served by the relay. A few pieces apply only there:
 
 - `share/path.ts` reads the share id from `/s/<id>/…`, makes `/s/<id>` the router's base, and builds the socket URL. `main.tsx` passes the saved name (`leaf.share.name` in `localStorage`) to `WsSource`, which sends it in every hello. When the relay named a viewer who came without one, the documents store saves that name for next time.
-- The store keeps `share` (from the patched `welcome`), `presence` and `shareStatus`. `ShareBanner.tsx` shows a line above the document naming the host, the share id, how many are here, and a link to what the host is reading; while the host is away it says "Reconnecting to …"; when the share ends it takes the document's place with the reason (`host`, `host-gone`, `forbidden-path`).
+- The store keeps `share` (from the patched `welcome`), `presence` and `shareStatus`. `ShareBanner.tsx` shows a line above the document naming the host, the share id, the avatars of the other viewers, and a link to what the host is reading; while the host is away it says "Reconnecting to …"; when the share ends it takes the document's place with the reason (`host`, `host-gone`, `forbidden-path`).
+- Each time the viewer opens a document, and again after a reconnect (which gives it a fresh viewer id), the store sends `at` with its path. Before it does, it drops the remote ink it holds for that document (`clearRemoteFor`): the relay then sends the host's kept strokes again, and they are the whole truth, while the page's copy may still hold strokes the host undid or cleared while the viewer was elsewhere.
 - `WsSource` stops reconnecting after a final message: an `ended` status, a full share, or a protocol mismatch.
 - Images and media use the welcome's `rawBase` rather than `file.url`, which names the host's own `leaf-raw://` URL (`viewers/fileUrl.ts`).
 
@@ -91,8 +104,8 @@ The gate applies only where the store has a `share`, which is set only from a re
 
 ## Not yet
 
-The code has room for more than it does today. `leaf share` prints that it is not yet available. The app link (`leaf://relay/<relay>/s/<id>`) is handed out, but the README says it opens in leaf only once `leaf connect` ships. The protocol defines peer messages for following the host's slide, open canvas, pointer and ink; the engine accepts them and says nothing back, the relay ignores them, and the host does not act on the relay's `presence` or `pointer` yet.
+The code has room for more than it does today. `leaf share` prints that it is not yet available. The app link (`leaf://relay/<relay>/s/<id>`) is handed out, but the README says it opens in leaf only once `leaf connect` ships. Viewers' ink stays on their own page; only the host's strokes are shared, and only finished ones. Following the host is limited to slides: opening files moves no one else. The Run gate's "allow" is not saved.
 
 ## Tests
 
-`crates/leaf-app/tests/sharing.rs` runs the host link against a real relay and engine on a temporary folder: a viewer reads a shared folder, preferences are dropped, a path outside the share ends the viewer, an ignored path is not found and the viewer stays, a raw fetch streams from disk, two shares on one engine stay independent, the host reconnects and keeps its id, and git history stays hidden until included. The page side is covered by `packages/ui/test/shareViewer.test.tsx`, `runGate.test.tsx`, `sharePath.test.ts`, `shareRawUrls.test.tsx` and `chromeShare.test.tsx`.
+`crates/leaf-app/tests/sharing.rs` runs the host link against a real relay and engine on a temporary folder: a viewer reads a shared folder, preferences are dropped, a path outside the share ends the viewer, an ignored path is not found and the viewer stays, a raw fetch streams from disk, two shares on one engine stay independent, the host reconnects and keeps its id, and git history stays hidden until included, the host hears where viewers are while viewers hear the host's slide, and pointers and ink cross the relay both ways. The page side is covered by `packages/ui/test/shareViewer.test.tsx`, `runGate.test.tsx`, `sharePath.test.ts`, `shareRawUrls.test.tsx` and `chromeShare.test.tsx`.
