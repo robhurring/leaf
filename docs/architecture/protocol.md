@@ -31,28 +31,42 @@ Large file bytes do not travel as messages when they don't have to. A `file` mes
 
 Client messages (`packages/protocol/src/client.ts`, `ClientMessage` in `client.rs`):
 
-| Family             | Messages                                                                       |
-| ------------------ | ------------------------------------------------------------------------------ |
-| Handshake          | `hello {protocol, name?}`                                                      |
-| Reading            | `list {path?}`, `read {path}`, `subscribe {path}`, `unsubscribe {path}`        |
-| Searching          | `search {q, limit?}` (names), `searchText {q, limit?}` (lines of text)         |
-| Git                | `blame {path}`                                                                 |
-| Settings           | `preferences {preferences}`: a patch of reader settings for the server to keep |
-| Following the host | `at`, `slide`, `stage`, `pointer`, `ink`, `inkUndo`, `inkClear`                |
+| Family    | Messages                                                                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Handshake | `hello {protocol, name?}`                                                                                                                               |
+| Reading   | `list {path?}`, `read {path}`, `subscribe {path}`, `unsubscribe {path}`                                                                                 |
+| Searching | `search {q, limit?}` (names), `searchText {q, limit?}` (lines of text)                                                                                  |
+| Git       | `blame {path}`                                                                                                                                          |
+| Settings  | `preferences {preferences}`: a patch of reader settings for the server to keep                                                                          |
+| Presence  | `at {path?}`, `slide {slide?}`, `stage {stage?}`, `pointer {pointer?}`, `ink {stroke}`, `inkUndo {docPath, blockHash}`, `inkClear {docPath, blockHash}` |
 
 Server messages (`server.ts`, `ServerMessage` in `server.rs`):
 
-| Family    | Messages                                                                                                                |
-| --------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Handshake | `welcome {protocol, root, config, capabilities, participant, preferences?, share?}`                                     |
-| Reading   | `tree {path, entries}`, `file {…}`                                                                                      |
-| Pushes    | `changed {path, change, from?}`: created, modified, deleted, renamed                                                    |
-| Searching | `matches {q, entries}`, `textMatches {q, hits}`                                                                         |
-| Git       | `blameHunks {path, hunks, repoUrl?}`                                                                                    |
-| Sharing   | `presence`, `shareStatus {state, reason?}`, and `pointer`, `ink`, `inkUndo`, `inkClear` from a peer                     |
-| Errors    | `error {code, message, path?}` with `code` one of `not_found`, `outside_root`, `unsupported`, `bad_request`, `internal` |
+| Family    | Messages                                                                                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Handshake | `welcome {protocol, root, config, capabilities, participant, preferences?, share?}`                                                                           |
+| Reading   | `tree {path, entries}`, `file {…}`                                                                                                                            |
+| Pushes    | `changed {path, change, from?}`: created, modified, deleted, renamed                                                                                          |
+| Searching | `matches {q, entries}`, `textMatches {q, hits}`                                                                                                               |
+| Git       | `blameHunks {path, hunks, repoUrl?}`                                                                                                                          |
+| Sharing   | `presence {host, hostPath?, viewers, you, slide?, stage?}`, `shareStatus {state, reason?}`, `pointer {peer, pointer?}`, `ink {stroke}`, `inkUndo`, `inkClear` |
+| Errors    | `error {code, message, path?}` with `code` one of `not_found`, `outside_root`, `unsupported`, `bad_request`, `internal`                                       |
 
-The following-the-host messages are newer than the rest. The engine accepts them and says nothing back (`engine.rs` returns no replies for them), the relay does not forward them yet, and the host does not send them; they define the shape the feature will use.
+### Presence messages
+
+The presence messages carry live state in a share and are never answered. Who handles them depends on where they are sent:
+
+- A viewer's page sends `at {path}` when it opens a document and `pointer` while its pointer is over a canvas. The relay handles both itself and never passes them to the host's engine ([relay.md](relay.md)).
+- The host's own tab sends `slide`, `stage`, `pointer`, `ink`, `inkUndo` and `inkClear`. The app picks them out before the engine and hands them to the tab's share, which sends them to the relay inside the host-link envelope ([sharing.md](sharing.md)).
+- Anywhere else (the engine in an unshared browser session, say) they are accepted and say nothing back: `Engine::handle` returns no replies for them.
+
+The shapes they use live in `common.ts` and `common.rs`. `Slide {path, index}` is a deck and the slide's position in it. `StageRef {docPath, blockHash}` names a block opened large, or a whole-file canvas, by its document and content hash. `PointerAt {docPath, blockHash, x, y}` is a position in that block's own content coordinates, so it lands on the same part of the picture at any zoom. `Stroke` is the annotations store's own shape: points in content coordinates, a colour (`red`, `green`, `blue`), a width, `sticky`, and `createdAt`. Each message without its value means none: `slide {}` when the host leaves the deck, `pointer {}` when a pointer leaves the canvas.
+
+Server-side, `presence` lists the host and every viewer as a `Peer {id, name, color, path?}`, where `path` is the document that peer last reported; `hostPath` is the host's; `you` is the receiving page's own peer id (`host` in the host's own tab), so no one is shown their own avatar; and `slide` and `stage` are the host's, when it has them. `pointer {peer, pointer?}` says whose pointer moved; `ink`, `inkUndo` and `inkClear` are always the host's.
+
+### Naming the schemas
+
+Four server messages share their `type` literal with a client message: `pointer`, `ink`, `inkUndo` and `inkClear`. The zod constants keep them apart by direction, `PointerMessage` for the client's and `PointerFromMessage` for the server's (and likewise `InkFromMessage`, `InkUndoFromMessage`, `InkClearFromMessage`), and the schema export follows: `pointer.json` and `pointerFrom.json`, `ink.json` and `inkFrom.json`, and so on, with fixtures of the same names in `crates/leaf-protocol/tests/fixtures/`. In Rust no suffix is needed, since `ClientMessage::Pointer` and `ServerMessage::Pointer` already live in different enums. The `type` on the wire is the same both ways; which union a message belongs to is given by which way it travels.
 
 `FileKind` is an open string rather than an enum, so viewers can add kinds of their own; `FILE_KINDS` lists the built-in ones.
 
@@ -60,7 +74,7 @@ The following-the-host messages are newer than the rest. The engine accepts them
 
 Every client message may carry an `id`. A reply carries `inReplyTo` set to that `id`, which is how a client matches answers to questions when several are in flight. Pushes, such as `changed`, have no `inReplyTo`. In zod this is the spread of `envelope` (`{ id? }`) into client messages and `replyEnvelope` (`{ id?, inReplyTo? }`) into server messages (`common.ts`). In Rust each variant has an optional `id` or `in_reply_to`; `ClientMessage::id()` reads it and `ServerMessage::in_reply_to()` returns the same message marked as a reply, so the engine and the relay both answer with `ServerMessage::error(…).in_reply_to(id)`.
 
-The following-the-host client messages carry no `id`: they are statements, not questions.
+The presence client messages carry no `id`: they are statements, not questions.
 
 ## The handshake
 
@@ -92,6 +106,6 @@ A change that breaks old clients or servers (a removed or retyped field, a new r
 2. Add it to the `singles` map in `packages/protocol/scripts/schema.ts`, then run `npm run schema -w @leaf/protocol` and commit the new and changed files in `packages/protocol/schema/`.
 3. Add the variant to the Rust enum in `client.rs` or `server.rs` with camelCase field names and `skip_serializing_if` on optional fields. For a client message, add it to `CLIENT_MESSAGE_TYPES` and to `ClientMessage::id()`; for a server message, to `ServerMessage::in_reply_to()`. The compiler will point at every exhaustive match, including `Engine::handle`.
 4. Write a fixture in `crates/leaf-protocol/tests/fixtures/<name>.json` and add the name to the list in `tests/schema.rs`. Add a parse test to `packages/protocol/test/messages.test.ts`.
-5. Handle it: in `Engine::handle` for a client message, and in the documents store (`packages/ui/src/store/documents.ts`) for a server message. If a shared viewer may send it, decide whether it belongs in the read-only list in `crates/leaf-app/src/sharing.rs`; anything not on that list is refused.
+5. Handle it: in `Engine::handle` for a client message, and in the documents store (`packages/ui/src/store/documents.ts`) for a server message. If a shared viewer may send it, decide whether it belongs in the read-only list in `crates/leaf-app/src/sharing.rs`; anything not on that list is refused. A message the host's tab sends to its share rather than to the engine belongs in `tabbed_share::host_bound`, and one the relay should handle itself in `Relay::from_viewer`.
 
 `bin/test` then runs both test suites against the result (see [build-and-release.md](build-and-release.md)).
