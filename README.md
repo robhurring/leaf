@@ -164,6 +164,8 @@ Both get `onFrame(fn)`, which calls `fn(t, dt)` every frame with the millisecond
 
 Each pane runs in a sandboxed frame: it can't reach leaf, your files, or the network, so a document from anyone is safe to open. It plays only while it's on screen, and rests when the window is hidden or you pause it; with reduced motion on, it starts paused on its first frame. An error shows under the pane with its line. See [docs/examples/animations.md](docs/examples/animations.md).
 
+**Record GIF** in a pane's controls records it as a looping GIF, up to 15 seconds and 640 pixels wide, to drop into a Google Doc or Slack; a paused pane plays for the recording. Stop, then **Download GIF**, or **Copy GIF** where it can be copied: in the Mac app (it pastes as the file), and in a browser whose clipboard takes GIFs (most don't yet, so Copy is turned off there and says so).
+
 ## Settings
 
 ⌘, (or Settings… in the appearance menu) opens Settings. **Windows** chooses where `leaf open`, links, and Open Folder put what they open: a new window (the default), or a new tab of the front window. **Reopen my tabs when leaf starts** (off by default) brings back the windows and tabs open when you quit, less any whose file or folder is gone. **Links to other apps** lists the kinds of link the leaf window hands to your Mac: the web, mail, and editors (`vscode`, `vscode-insiders`, `cursor`, `windsurf`, `zed`) to start. Add a kind such as `obsidian`, remove one, or restore the defaults; it's saved with your other preferences. `javascript:`, `file:`, and `data:` links never open.

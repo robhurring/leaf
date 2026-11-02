@@ -4,6 +4,8 @@ Fenced ` ```three ` and ` ```canvas ` blocks run as live panes, for illustrating
 
 Hover a pane for **pause**, **restart**, and **view code**. **Open zoomed view** in the block tools shows it large in the Stage, for presenting. Set a pane's height in the fence: ` ```three height=400 `.
 
+**Record GIF** (the circle in the same controls) records up to 15 seconds of a pane; stop it, then download the GIF or copy it to paste into a document or a chat.
+
 ## A shape to look around
 
 A three block gets `THREE`, `OrbitControls`, and a ready `scene`, `camera`, and `renderer`; leaf draws the scene every frame. Drag to turn it, scroll to zoom.
