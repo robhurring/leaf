@@ -61,20 +61,28 @@ export function buildSrcdoc(boot: Boot, harnessSource: string): string {
   ].join('');
 }
 
+/** The biggest side a recorded frame may have, and how tall it may be for its width. */
+const MAX_FRAME_SIDE = 4096;
+const MAX_FRAME_ASPECT = 4;
+
+/** A recorded frame: a real ImageBitmap where the browser has them, of a size worth
+ *  reading. A pane is someone else's code, so anything else is turned away. */
+function isPicture(b: unknown): boolean {
+  if (typeof b !== 'object' || b === null) return false;
+  if (typeof ImageBitmap !== 'undefined' && !(b instanceof ImageBitmap)) return false;
+  const { width, height } = b as { width?: unknown; height?: unknown };
+  if (typeof width !== 'number' || typeof height !== 'number') return false;
+  if (!(width >= 1 && height >= 1)) return false;
+  if (width > MAX_FRAME_SIDE || height > MAX_FRAME_SIDE) return false;
+  return height <= width * MAX_FRAME_ASPECT;
+}
+
 export function isFromFrame(data: unknown): data is FromFrame {
   if (typeof data !== 'object' || data === null) return false;
   const d = data as Record<string, unknown>;
   if (d.leaf !== 'live') return false;
   if (d.type === 'ready') return true;
-  if (d.type === 'frame') {
-    const b = d.bitmap as { width?: unknown; height?: unknown } | null;
-    return (
-      typeof b === 'object' &&
-      b !== null &&
-      typeof b.width === 'number' &&
-      typeof b.height === 'number'
-    );
-  }
+  if (d.type === 'frame') return isPicture(d.bitmap);
   if (d.type === 'snapshot')
     return (
       typeof d.id === 'number' &&
