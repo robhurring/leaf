@@ -183,12 +183,19 @@ fn leaf_open_speaker(webview: Webview<Wry>, path: String) -> Result<(), String> 
 /// Copies a GIF a live pane recorded. The webview can't put a GIF on the clipboard, so
 /// the bytes (the request's raw body) go to a file in the temp folder, named by the
 /// `leaf-name` header, and that file goes on the pasteboard: pasting into Slack or a
-/// document attaches it. macOS only; elsewhere the UI is told no and stops offering.
+/// document attaches it. Each copy gets a folder of its own, so one not yet pasted is
+/// never overwritten. macOS only; elsewhere the UI is told no and stops offering.
 #[tauri::command]
 fn leaf_copy_gif(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    /// Far beyond any 15 second, 640 pixel recording.
+    const MAX_GIF_BYTES: usize = 64 << 20;
+    static COPIES: AtomicU32 = AtomicU32::new(0);
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("expected the GIF's bytes".into());
     };
+    if bytes.len() > MAX_GIF_BYTES {
+        return Err("the GIF is too big to copy".into());
+    }
     if !bytes.starts_with(b"GIF8") {
         return Err("not a GIF".into());
     }
@@ -203,7 +210,13 @@ fn leaf_copy_gif(request: tauri::ipc::Request<'_>) -> Result<(), String> {
     } else {
         "animation.gif".into()
     };
-    let dir = std::env::temp_dir().join("leaf-gifs");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let copy = COPIES.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir()
+        .join("leaf-gifs")
+        .join(format!("{stamp}-{copy}"));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(name);
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
