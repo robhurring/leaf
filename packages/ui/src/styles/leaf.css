@@ -2865,8 +2865,28 @@ html[data-resizing] .leaf-blame-resizer::after {
 }
 .leaf-live:hover .leaf-live-controls,
 .leaf-live:focus-within .leaf-live-controls,
-.leaf-live[data-state='paused'] .leaf-live-controls {
+.leaf-live[data-state='paused'] .leaf-live-controls,
+.leaf-live[data-gif] .leaf-live-controls {
   opacity: 1;
+}
+/* Recording a GIF: Stop with the seconds so far, in red; then the GIF's own group. */
+.leaf-live-controls .leaf-live-rec {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #d93a3a;
+}
+.leaf-live-gif {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.leaf-live-note {
+  padding: 0 6px;
+  font-size: 12px;
+  font-family: var(--leaf-font-ui);
+  color: var(--leaf-text-2);
+  white-space: nowrap;
 }
 
 /* ---------- charts ---------- */

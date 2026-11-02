@@ -254,6 +254,157 @@ describe('live animation blocks', () => {
   });
 });
 
+describe('recording a GIF', () => {
+  // Pixels the page can read back (happy-dom has none), and no workers: the page encodes.
+  beforeEach(() => {
+    vi.stubGlobal('Worker', undefined);
+    vi.stubGlobal('OffscreenCanvas', undefined);
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+      fillRect() {},
+      drawImage() {},
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4).fill(128),
+      }),
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+  });
+
+  const bitmap = () => ({ width: 40, height: 20, close() {} });
+  const button = (name: string | RegExp) => screen.getByRole('button', { name });
+  /** A running pane, recording two frames, then stopped. */
+  async function recordTwo() {
+    render(block(SINE));
+    intersect(pane());
+    watchFrame();
+    fromFrame({ leaf: 'live', type: 'ready' }, frame().contentWindow);
+    fireEvent.click(button('Record GIF'));
+    fromFrame({ leaf: 'live', type: 'frame', bitmap: bitmap() }, frame().contentWindow);
+    fromFrame({ leaf: 'live', type: 'frame', bitmap: bitmap() }, frame().contentWindow);
+    fireEvent.click(button('Stop recording'));
+    // Encoded on the page here, a frame per task.
+    await screen.findByRole('button', { name: 'Download GIF' });
+    await vi.waitFor(() => expect(screen.queryByText('Encoding…')).toBeNull());
+  }
+  /** A ClipboardItem that says whether it can carry a GIF, and keeps what it was given. */
+  function clipboardItem(gif: boolean | undefined) {
+    class Item {
+      static supports = gif === undefined ? undefined : (type: string) => gif && !!type;
+      constructor(public items: Record<string, unknown>) {}
+    }
+    vi.stubGlobal('ClipboardItem', Item);
+    return vi.spyOn(navigator.clipboard, 'write').mockResolvedValue(undefined);
+  }
+
+  it('Record asks the frame for frames, and shows the seconds as it goes', () => {
+    vi.useFakeTimers();
+    try {
+      render(block(SINE));
+      intersect(pane());
+      watchFrame();
+      fireEvent.click(button('Record GIF'));
+      expect(sent).toContainEqual({ leaf: 'live', type: 'record', fps: 15 });
+      const stop = button('Stop recording');
+      expect(stop.textContent).toContain('0:00');
+      act(() => vi.advanceTimersByTime(4000));
+      expect(stop.textContent).toContain('0:04');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stopping after two frames offers Download, Copy and Discard', async () => {
+    clipboardItem(true);
+    await recordTwo();
+    expect(sent).toContainEqual({ leaf: 'live', type: 'record-stop' });
+    expect(button('Copy GIF')).toBeTruthy();
+    expect(button('Discard GIF')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Record GIF' })).toBeNull();
+  });
+
+  it('Download saves a .gif named for the document and block', async () => {
+    const created: Blob[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => {
+      created.push(b as Blob);
+      return 'blob:gif';
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const names: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+    await recordTwo();
+    fireEvent.click(button('Download GIF'));
+    await vi.waitFor(() => expect(names).toHaveLength(1));
+    expect(names[0]).toBe(`doc-${contentHash(SINE)}.gif`);
+    expect(created.at(-1)!.type).toBe('image/gif');
+  });
+
+  it('Copy puts the GIF on the clipboard where the browser can carry one', async () => {
+    const write = clipboardItem(true);
+    await recordTwo();
+    fireEvent.click(button('Copy GIF'));
+    await vi.waitFor(() => expect(write).toHaveBeenCalled());
+    const [items] = write.mock.calls[0]! as unknown as [{ items: Record<string, unknown> }[]];
+    expect(Object.keys(items[0]!.items)).toEqual(['image/gif']);
+    expect(((await items[0]!.items['image/gif']) as Blob).type).toBe('image/gif');
+    await vi.waitFor(() => expect(button('Copy GIF').dataset.result).toBe('ok'));
+  });
+
+  it("Copy is turned off, saying why, where the browser can't carry a GIF", async () => {
+    const write = clipboardItem(false);
+    await recordTwo();
+    const copy = button('Copy GIF') as HTMLButtonElement;
+    expect(copy.disabled).toBe(true);
+    expect(copy.title).toBe("This browser can't copy GIFs; download instead");
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('a browser that can’t say tries, and a failed copy says why', async () => {
+    const write = clipboardItem(undefined);
+    write.mockRejectedValue(new Error('NotAllowed'));
+    await recordTwo();
+    fireEvent.click(button('Copy GIF'));
+    expect(await screen.findByText("This browser can't copy GIFs; download instead")).toBeTruthy();
+  });
+
+  it('stops by itself at fifteen seconds', () => {
+    vi.useFakeTimers();
+    try {
+      render(block(SINE));
+      intersect(pane());
+      watchFrame();
+      fireEvent.click(button('Record GIF'));
+      act(() => vi.advanceTimersByTime(14_900));
+      expect(sent).not.toContainEqual({ leaf: 'live', type: 'record-stop' });
+      act(() => vi.advanceTimersByTime(200));
+      expect(sent).toContainEqual({ leaf: 'live', type: 'record-stop' });
+      expect(screen.queryByRole('button', { name: 'Stop recording' })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Discard takes the GIF away and brings Record back', async () => {
+    await recordTwo();
+    fireEvent.click(button('Discard GIF'));
+    expect(screen.queryByRole('button', { name: 'Download GIF' })).toBeNull();
+    expect(button('Record GIF')).toBeTruthy();
+  });
+
+  it('a paused pane plays for the recording, then pauses again', () => {
+    render(block(SINE));
+    intersect(pane());
+    watchFrame();
+    fireEvent.click(button('Pause'));
+    fireEvent.click(button('Record GIF'));
+    expect(sent.at(-1)).toEqual({ leaf: 'live', type: 'play' });
+    fireEvent.click(button('Stop recording'));
+    expect(sent.at(-1)).toEqual({ leaf: 'live', type: 'pause' });
+    expect(button('Play')).toBeTruthy();
+  });
+});
+
 describe('a pane that never starts', () => {
   it("says so instead of loading forever when its frame doesn't answer", () => {
     vi.useFakeTimers();

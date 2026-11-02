@@ -37,6 +37,8 @@ export { Play } from './Play.js';
 export { Pause } from './Pause.js';
 export { Restart } from './Restart.js';
 export { StepFrame } from './StepFrame.js';
+export { Record } from './Record.js';
+export { Stop } from './Stop.js';
 export { Slides } from './Slides.js';
 export { Undo } from './Undo.js';
 export { Fade } from './Fade.js';
