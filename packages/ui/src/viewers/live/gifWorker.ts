@@ -19,3 +19,6 @@ addEventListener('message', (e: MessageEvent<In>) => {
     postMessage({ bytes }, { transfer: [bytes.buffer] });
   }
 });
+
+// Loaded, gifenc and all: the page can stop holding frames for a fallback.
+postMessage({ ready: true });

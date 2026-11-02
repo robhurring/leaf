@@ -1,8 +1,8 @@
 // Recording a live pane as an animated GIF. The pane's frame hands over a bitmap of its
 // canvas after each frame it draws; here each one is fitted to MAX_GIF_WIDTH, laid on
 // the page's color (a pane is transparent), read back as pixels and sent on to be
-// encoded as it arrives. The encoder runs in a worker; a browser without one encodes on
-// the page, a frame per task so the page keeps answering. gifenc comes with the first
+// encoded as it arrives. The encoder runs in a worker; a browser without one, or whose
+// worker won't load, encodes on the page, a frame per task so the page keeps answering. gifenc comes with the first
 // recording either way, never at startup.
 import type { GifOptions } from './gifEncode.js';
 
@@ -21,6 +21,8 @@ type Encoder = { add(rgba: Uint8ClampedArray): void; finish(): Promise<Blob> };
 
 const gifBlob = (bytes: Uint8Array) => new Blob([bytes as BlobPart], { type: 'image/gif' });
 
+/** The worker, once it says it has loaded; until then frames wait on the page, and a
+ *  worker that never loads (a webview that won't start one) leaves them to `onPage`. */
 function inWorker(opts: GifOptions): Encoder | null {
   if (typeof Worker !== 'function') return null;
   let worker: Worker;
@@ -29,22 +31,44 @@ function inWorker(opts: GifOptions): Encoder | null {
   } catch {
     return null;
   }
-  let failed: unknown = null;
-  const done = new Promise<Blob>((resolve, reject) => {
-    worker.onmessage = (e: MessageEvent<{ bytes: Uint8Array }>) => resolve(gifBlob(e.data.bytes));
-    worker.onerror = (e) => {
-      failed = e;
-      reject(new Error("The GIF couldn't be made."));
-    };
-  });
-  done.catch(() => {}).finally(() => worker.terminate());
+  let ready = false;
+  let page: Encoder | null = null;
+  let waiting: Uint8ClampedArray[] = [];
+  let finishing = false;
+  const send = (rgba: Uint8ClampedArray) =>
+    worker.postMessage({ type: 'frame', rgba }, [rgba.buffer]);
+  let settle: { resolve: (b: Blob) => void; reject: (e: Error) => void };
+  const done = new Promise<Blob>((resolve, reject) => (settle = { resolve, reject }));
+  worker.onmessage = (e: MessageEvent<{ ready?: true; bytes?: Uint8Array }>) => {
+    if (e.data.ready) {
+      ready = true;
+      waiting.forEach(send);
+      waiting = [];
+      if (finishing) worker.postMessage({ type: 'finish' });
+    } else if (e.data.bytes) {
+      settle.resolve(gifBlob(e.data.bytes));
+      worker.terminate();
+    }
+  };
+  worker.onerror = () => {
+    worker.terminate();
+    if (ready) return settle.reject(new Error("The GIF couldn't be made."));
+    page = onPage(opts);
+    waiting.forEach((f) => page!.add(f));
+    waiting = [];
+    if (finishing) page.finish().then(settle.resolve, settle.reject);
+  };
   worker.postMessage({ type: 'start', ...opts });
   return {
     add(rgba) {
-      if (!failed) worker.postMessage({ type: 'frame', rgba }, [rgba.buffer]);
+      if (page) page.add(rgba);
+      else if (ready) send(rgba);
+      else waiting.push(rgba);
     },
     finish() {
-      if (!failed) worker.postMessage({ type: 'finish' });
+      finishing = true;
+      if (page) return page.finish();
+      if (ready) worker.postMessage({ type: 'finish' });
       return done;
     },
   };

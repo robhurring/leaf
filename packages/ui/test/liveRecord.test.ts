@@ -70,6 +70,62 @@ describe('recording a GIF', () => {
     expect(drawn.at(-1)).toMatchObject({ w: 600, h: 300 });
   });
 
+  it('encodes in a worker, handing it each frame as it comes', async () => {
+    const workers: FakeWorker[] = [];
+    class FakeWorker {
+      posted: { m: { type: string }; transfer?: unknown[] }[] = [];
+      onmessage: ((e: { data: unknown }) => void) | null = null;
+      onerror: ((e: unknown) => void) | null = null;
+      constructor(public url: URL) {
+        workers.push(this);
+      }
+      postMessage(m: { type: string }, transfer?: unknown[]) {
+        this.posted.push({ m, transfer });
+      }
+      terminate = vi.fn();
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+    const rec = startRecording({ fps: 15, background: '#fff' });
+    rec.add(bitmap(20, 10) as unknown as ImageBitmap);
+    const w = workers[0]!;
+    expect(String(w.url)).toMatch(/gifWorker/);
+    expect(w.posted[0]!.m).toMatchObject({ type: 'start', width: 20, height: 10, delayMs: 67 });
+    // Frames wait until the worker says it has loaded, then go across without a copy.
+    expect(w.posted).toHaveLength(1);
+    w.onmessage!({ data: { ready: true } });
+    rec.add(bitmap(20, 10) as unknown as ImageBitmap);
+    const frames = w.posted.filter((p) => p.m.type === 'frame');
+    expect(frames).toHaveLength(2);
+    expect(frames[1]!.transfer).toHaveLength(1);
+    const done = rec.stop();
+    expect(w.posted.at(-1)!.m.type).toBe('finish');
+    w.onmessage!({ data: { bytes: new TextEncoder().encode('GIF89a;') } });
+    expect((await done).type).toBe('image/gif');
+    expect(w.terminate).toHaveBeenCalled();
+  });
+
+  it('a worker that fails to load leaves the page to encode', async () => {
+    let worker: { onerror: ((e: unknown) => void) | null; terminate: () => void } | null = null;
+    vi.stubGlobal(
+      'Worker',
+      class {
+        onmessage = null;
+        onerror: ((e: unknown) => void) | null = null;
+        constructor() {
+          worker = this;
+        }
+        postMessage() {}
+        terminate() {}
+      },
+    );
+    const rec = startRecording({ fps: 15, background: '#fff' });
+    rec.add(bitmap(8, 8) as unknown as ImageBitmap);
+    worker!.onerror!(new Event('error'));
+    rec.add(bitmap(8, 8) as unknown as ImageBitmap);
+    const head = new Uint8Array(await (await rec.stop()).arrayBuffer());
+    expect(String.fromCharCode(...head.slice(0, 6))).toBe('GIF89a');
+  });
+
   it('stopping with nothing recorded says so', async () => {
     await expect(startRecording({ fps: 15, background: '#fff' }).stop()).rejects.toThrow(
       /nothing/i,
