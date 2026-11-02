@@ -1,19 +1,22 @@
 // Recording a live pane as a GIF, in its controls: Record, then Stop with the seconds
 // so far (it stops by itself at MAX_GIF_SECONDS), then the GIF to download, copy or
 // discard. A paused pane plays for the recording and pauses again after, since only
-// frames it draws can be recorded.
+// frames it draws can be recorded. The recorder itself (record.ts) is loaded with the
+// first recording.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, Record, Stop, X } from '../../icons/index.js';
 import { downloadBlob } from '../../stage/image.js';
 import { inTauri } from '../../source/TauriSource.js';
 import type { ToFrame } from './frame.js';
-import { GIF_FPS, MAX_GIF_SECONDS, startRecording, type Recording } from './record.js';
+import { GIF_FPS, MAX_GIF_SECONDS } from './gifLimits.js';
+import type { Recording } from './record.js';
 
 export const NO_COPY = "This browser can't copy GIFs; download instead";
 
 /** The app copies through leaf itself (its webview can't put a GIF on the clipboard);
- *  once that has failed, as it does off macOS, it stops offering. */
+ *  once it has said it can't here at all (off macOS), it stops offering. */
 let appCanCopy = true;
+const APP_CANNOT = /only available on macOS/;
 
 /** How a GIF can be copied here: by the app, by the browser, by trying, or not at all. */
 function copyWay(): 'app' | 'yes' | 'try' | 'no' {
@@ -25,15 +28,22 @@ function copyWay(): 'app' | 'yes' | 'try' | 'no' {
   return 'try';
 }
 
+/** A file name that can travel in a request header: letters, digits, `.`, `_` and `-`,
+ *  as the app keeps them, and still starting with a name. */
+export function headerSafeName(name: string): string {
+  const safe = name.replace(/[^A-Za-z0-9._-]/g, '');
+  return /^[A-Za-z0-9_]/.test(safe) ? safe : `animation${safe.replace(/^\.+/, '')}`;
+}
+
 async function copyGif(gif: Promise<Blob>, way: 'app' | 'yes' | 'try', name: string) {
   if (way === 'app') {
     // The bytes go as the request's body, not as JSON; the file is named as a download is.
     const bytes = new Uint8Array(await (await gif).arrayBuffer());
     const { invoke } = await import('@tauri-apps/api/core');
     try {
-      await invoke('leaf_copy_gif', bytes, { headers: { 'leaf-name': name } });
+      await invoke('leaf_copy_gif', bytes, { headers: { 'leaf-name': headerSafeName(name) } });
     } catch (e) {
-      appCanCopy = false;
+      if (APP_CANNOT.test(String(e))) appCanCopy = false;
       throw e;
     }
     return;
@@ -59,14 +69,26 @@ export function useGifRecorder(opts: {
 }) {
   const [phase, setPhase] = useState<Phase>({ at: 'idle' });
   const [seconds, setSeconds] = useState(0);
-  const recording = useRef<Recording | null>(null);
+  // The recording under way, once its module has loaded; frames that arrive meanwhile
+  // wait on it in order. Then the one stopped, held so a discard can end its encoding.
+  const recording = useRef<Promise<Recording> | null>(null);
+  const held = useRef<Promise<Recording> | null>(null);
   const resumed = useRef(false);
   const latest = useRef(opts);
   latest.current = opts;
 
+  const end = (rec: Promise<Recording> | null) => void rec?.then((r) => r.cancel());
+
   const start = () => {
     const { send, background, paused, setPaused } = latest.current;
-    recording.current = startRecording({ fps: GIF_FPS, background: background() });
+    end(held.current);
+    held.current = null;
+    const bg = background();
+    const rec = import('./record.js').then((m) =>
+      m.startRecording({ fps: GIF_FPS, background: bg }),
+    );
+    rec.catch(() => {});
+    recording.current = rec;
     resumed.current = paused;
     if (paused) setPaused(false);
     send({ leaf: 'live', type: 'record', fps: GIF_FPS });
@@ -78,10 +100,11 @@ export function useGifRecorder(opts: {
     const rec = recording.current;
     if (!rec) return;
     recording.current = null;
+    held.current = rec;
     latest.current.send({ leaf: 'live', type: 'record-stop' });
     if (resumed.current) latest.current.setPaused(true);
     resumed.current = false;
-    const gif = rec.stop();
+    const gif = rec.then((r) => r.stop());
     setPhase({ at: 'made', gif });
     gif.then(
       (blob) => setPhase((p) => (p.at === 'made' && p.gif === gif ? { ...p, blob } : p)),
@@ -93,10 +116,14 @@ export function useGifRecorder(opts: {
         ),
     );
   };
-  /** Ends a recording without making anything of it (the pane started over). */
+  /** Ends a recording without making anything of it (the pane started over), leaving a
+   *  pane that was paused before it paused again. */
   const cancel = useCallback(() => {
-    if (!recording.current) return;
+    const rec = recording.current;
+    if (!rec) return;
     recording.current = null;
+    end(rec);
+    if (resumed.current) latest.current.setPaused(true);
     resumed.current = false;
     setPhase({ at: 'idle' });
   }, []);
@@ -116,11 +143,13 @@ export function useGifRecorder(opts: {
     };
   }, [since]);
 
-  // A pane taken away mid-recording stops its frame recording too.
+  // A pane taken away mid-recording stops its frame recording, and any encoding.
   useEffect(
     () => () => {
       if (recording.current) latest.current.send({ leaf: 'live', type: 'record-stop' });
-      recording.current = null;
+      end(recording.current);
+      end(held.current);
+      recording.current = held.current = null;
     },
     [],
   );
@@ -132,11 +161,19 @@ export function useGifRecorder(opts: {
     start,
     stop,
     cancel,
-    discard: () => setPhase({ at: 'idle' }),
+    discard: () => {
+      end(held.current);
+      held.current = null;
+      setPhase({ at: 'idle' });
+    },
     /** A frame from the pane, kept only while recording. */
     frame: (bitmap: ImageBitmap) => {
-      if (recording.current) recording.current.add(bitmap);
-      else bitmap.close?.();
+      const rec = recording.current;
+      if (!rec) return void bitmap.close?.();
+      rec.then(
+        (r) => r.add(bitmap),
+        () => bitmap.close?.(),
+      );
     },
   };
 }

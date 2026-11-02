@@ -258,12 +258,18 @@ describe('live animation blocks', () => {
 
 describe('recording a GIF', () => {
   // Pixels the page can read back (happy-dom has none), and no workers: the page encodes.
+  // Frames here are stand-ins, so there is no ImageBitmap to be one of.
+  let draws: number;
+  let drawn: unknown[];
   beforeEach(() => {
+    draws = 0;
+    drawn = [];
     vi.stubGlobal('Worker', undefined);
     vi.stubGlobal('OffscreenCanvas', undefined);
+    vi.stubGlobal('ImageBitmap', undefined);
     HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
       fillRect() {},
-      drawImage() {},
+      drawImage: (what: unknown) => void (draws++, drawn.push(what)),
       getImageData: (_x: number, _y: number, w: number, h: number) => ({
         data: new Uint8ClampedArray(w * h * 4).fill(128),
       }),
@@ -406,6 +412,117 @@ describe('recording a GIF', () => {
     expect(button('Play')).toBeTruthy();
   });
 
+  it('a restart mid-recording leaves a paused pane paused', () => {
+    render(block(SINE));
+    intersect(pane());
+    watchFrame();
+    fireEvent.click(button('Pause'));
+    fireEvent.click(button('Record GIF'));
+    fireEvent.click(button('Restart'));
+    expect(button('Play')).toBeTruthy();
+    expect(button('Record GIF')).toBeTruthy();
+  });
+
+  it('frames are taken only while recording, and only from its own frame', async () => {
+    render(block(SINE));
+    intersect(pane());
+    watchFrame();
+    // Before Record: let go at once, never drawn.
+    const early = { ...bitmap(), close: vi.fn() };
+    fromFrame({ leaf: 'live', type: 'frame', bitmap: early }, frame().contentWindow);
+    expect(early.close).toHaveBeenCalled();
+    fireEvent.click(button('Record GIF'));
+    // From some other window, then from its own: only its own is drawn, though the
+    // other came first.
+    const stranger = bitmap();
+    const own = bitmap();
+    fromFrame({ leaf: 'live', type: 'frame', bitmap: stranger }, window);
+    fromFrame({ leaf: 'live', type: 'frame', bitmap: own }, frame().contentWindow);
+    await vi.waitFor(() => expect(drawn).toEqual([own]));
+  });
+
+  /** Workers that can be seen terminated. */
+  function watchWorkers() {
+    const terminated: unknown[] = [];
+    vi.stubGlobal(
+      'Worker',
+      class {
+        onmessage = null;
+        onerror = null;
+        postMessage() {}
+        terminate() {
+          terminated.push(this);
+        }
+      },
+    );
+    return terminated;
+  }
+
+  it('a pane taken away mid-recording stops its encoder', async () => {
+    const terminated = watchWorkers();
+    const { unmount } = render(block(SINE));
+    intersect(pane());
+    watchFrame();
+    fireEvent.click(button('Record GIF'));
+    fromFrame({ leaf: 'live', type: 'frame', bitmap: bitmap() }, frame().contentWindow);
+    await vi.waitFor(() => expect(draws).toBe(1));
+    unmount();
+    await vi.waitFor(() => expect(terminated).toHaveLength(1));
+  });
+
+  it('a restart mid-recording stops its encoder', async () => {
+    const terminated = watchWorkers();
+    render(block(SINE));
+    intersect(pane());
+    watchFrame();
+    fireEvent.click(button('Record GIF'));
+    fromFrame({ leaf: 'live', type: 'frame', bitmap: bitmap() }, frame().contentWindow);
+    await vi.waitFor(() => expect(draws).toBe(1));
+    fireEvent.click(button('Restart'));
+    await vi.waitFor(() => expect(terminated).toHaveLength(1));
+  });
+
+  it('a GIF discarded while it encodes stops its encoder', async () => {
+    const terminated = watchWorkers();
+    render(block(SINE));
+    intersect(pane());
+    watchFrame();
+    fireEvent.click(button('Record GIF'));
+    fromFrame({ leaf: 'live', type: 'frame', bitmap: bitmap() }, frame().contentWindow);
+    await vi.waitFor(() => expect(draws).toBe(1));
+    fireEvent.click(button('Stop recording'));
+    expect(screen.getByText('Encoding…')).toBeTruthy();
+    fireEvent.click(button('Discard GIF'));
+    await vi.waitFor(() => expect(terminated).toHaveLength(1));
+  });
+
+  it('in the app, a document of any name copies, under a name made safe to send', async () => {
+    (window as unknown as { __TAURI_INTERNALS__: object }).__TAURI_INTERNALS__ = {};
+    try {
+      invoke.mockResolvedValue(undefined);
+      const code = SINE + ' // 日本';
+      render(
+        registries.blocks
+          .resolve('canvas')!
+          .render(code, '', { docPath: 'notes/日本語 v2.md', config: {} }) as ReactElement,
+      );
+      intersect(pane());
+      watchFrame();
+      fireEvent.click(button('Record GIF'));
+      fromFrame({ leaf: 'live', type: 'frame', bitmap: bitmap() }, frame().contentWindow);
+      fireEvent.click(button('Stop recording'));
+      await vi.waitFor(() => expect(screen.queryByText('Encoding…')).toBeNull());
+      fireEvent.click(button('Copy GIF'));
+      await vi.waitFor(() => expect(invoke).toHaveBeenCalled());
+      expect(invoke.mock.calls.at(-1)![2]).toEqual({
+        headers: { 'leaf-name': `v2-${contentHash(code)}.gif` },
+      });
+    } finally {
+      invoke.mockReset();
+      delete (window as unknown as { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__;
+    }
+  });
+
   // Last: once the app says no, it stops offering for the rest of the session.
   it('in the app, Copy hands the GIF to leaf, and is turned off where leaf says no', async () => {
     (window as unknown as { __TAURI_INTERNALS__: object }).__TAURI_INTERNALS__ = {};
@@ -419,6 +536,18 @@ describe('recording a GIF', () => {
       expect(String.fromCharCode(...(bytes as Uint8Array).slice(0, 6))).toBe('GIF89a');
       expect(opts).toEqual({ headers: { 'leaf-name': `doc-${contentHash(SINE)}.gif` } });
       await vi.waitFor(() => expect(button('Copy GIF').dataset.result).toBe('ok'));
+
+      // A failure that may pass says so and leaves Copy on for another try.
+      invoke.mockRejectedValueOnce('the pasteboard refused the GIF');
+      fireEvent.click(button('Copy GIF'));
+      expect(
+        await screen.findByText("This browser can't copy GIFs; download instead"),
+      ).toBeTruthy();
+      expect((button('Copy GIF') as HTMLButtonElement).disabled).toBe(false);
+      invoke.mockResolvedValueOnce(undefined);
+      const before = invoke.mock.calls.length;
+      fireEvent.click(button('Copy GIF'));
+      await vi.waitFor(() => expect(invoke.mock.calls.length).toBe(before + 1));
 
       invoke.mockRejectedValueOnce('copying a GIF is only available on macOS');
       fireEvent.click(button('Copy GIF'));
