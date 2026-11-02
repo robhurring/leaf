@@ -34,6 +34,37 @@ afterEach(() => {
 
 const bitmap = (width: number, height: number) => ({ width, height, close: vi.fn() });
 
+/** A recording on a clock that moves on a frame's worth (at 15 a second) per reading. */
+const start = (background: string) => {
+  let t = 0;
+  return startRecording({ fps: 15, background, now: () => (t += 1000 / 15) });
+};
+
+/** Workers that keep what they're sent, answer when told, and can be seen terminated. */
+function fakeWorkers() {
+  const made: {
+    posted: { type: string }[];
+    onmessage: ((e: { data: unknown }) => void) | null;
+    terminate: ReturnType<typeof vi.fn>;
+  }[] = [];
+  vi.stubGlobal(
+    'Worker',
+    class {
+      posted: { type: string }[] = [];
+      onmessage = null;
+      onerror = null;
+      terminate = vi.fn();
+      constructor() {
+        made.push(this);
+      }
+      postMessage(m: { type: string }) {
+        this.posted.push(m);
+      }
+    },
+  );
+  return made;
+}
+
 describe('recording a GIF', () => {
   it('fits a frame to 640 pixels wide, keeping its shape, and never enlarges it', () => {
     expect(MAX_GIF_WIDTH).toBe(640);
@@ -43,7 +74,7 @@ describe('recording a GIF', () => {
   });
 
   it('downscales each frame onto the page color, then encodes them as a GIF', async () => {
-    const rec = startRecording({ fps: 15, background: 'rgb(1, 2, 3)' });
+    const rec = start('rgb(1, 2, 3)');
     const a = bitmap(1280, 640);
     const b = bitmap(1280, 640);
     rec.add(a as unknown as ImageBitmap);
@@ -64,7 +95,7 @@ describe('recording a GIF', () => {
   });
 
   it('a frame of another size (the pane was resized) is drawn at the first one’s', () => {
-    const rec = startRecording({ fps: 15, background: '#fff' });
+    const rec = start('#fff');
     rec.add(bitmap(600, 300) as unknown as ImageBitmap);
     rec.add(bitmap(900, 300) as unknown as ImageBitmap);
     expect(drawn.at(-1)).toMatchObject({ w: 600, h: 300 });
@@ -85,7 +116,7 @@ describe('recording a GIF', () => {
       terminate = vi.fn();
     }
     vi.stubGlobal('Worker', FakeWorker);
-    const rec = startRecording({ fps: 15, background: '#fff' });
+    const rec = start('#fff');
     rec.add(bitmap(20, 10) as unknown as ImageBitmap);
     const w = workers[0]!;
     expect(String(w.url)).toMatch(/gifWorker/);
@@ -118,7 +149,7 @@ describe('recording a GIF', () => {
         terminate() {}
       },
     );
-    const rec = startRecording({ fps: 15, background: '#fff' });
+    const rec = start('#fff');
     rec.add(bitmap(8, 8) as unknown as ImageBitmap);
     worker!.onerror!(new Event('error'));
     rec.add(bitmap(8, 8) as unknown as ImageBitmap);
@@ -127,13 +158,11 @@ describe('recording a GIF', () => {
   });
 
   it('stopping with nothing recorded says so', async () => {
-    await expect(startRecording({ fps: 15, background: '#fff' }).stop()).rejects.toThrow(
-      /nothing/i,
-    );
+    await expect(start('#fff').stop()).rejects.toThrow(/nothing/i);
   });
 
   it('frames after stopping are let go, not kept', async () => {
-    const rec = startRecording({ fps: 15, background: '#fff' });
+    const rec = start('#fff');
     rec.add(bitmap(10, 10) as unknown as ImageBitmap);
     const done = rec.stop();
     const late = bitmap(10, 10);
@@ -141,5 +170,63 @@ describe('recording a GIF', () => {
     expect(late.close).toHaveBeenCalled();
     expect(rec.frames()).toBe(1);
     await done;
+  });
+
+  it('cancelling stops the worker and lets go of what it held', () => {
+    const workers = fakeWorkers();
+    const rec = start('#fff');
+    rec.add(bitmap(10, 10) as unknown as ImageBitmap);
+    rec.cancel();
+    expect(workers[0]!.terminate).toHaveBeenCalled();
+    const late = bitmap(10, 10);
+    rec.add(late as unknown as ImageBitmap);
+    expect(late.close).toHaveBeenCalled();
+    expect(rec.frames()).toBe(1);
+  });
+
+  it('a GIF discarded while it encodes stops its worker', () => {
+    const workers = fakeWorkers();
+    const rec = start('#fff');
+    rec.add(bitmap(10, 10) as unknown as ImageBitmap);
+    workers[0]!.onmessage!({ data: { ready: true } });
+    void rec.stop().catch(() => {});
+    rec.cancel();
+    expect(workers[0]!.terminate).toHaveBeenCalled();
+  });
+
+  it("a worker that never finishes is given up on, so encoding can't hang", async () => {
+    vi.useFakeTimers();
+    try {
+      const workers = fakeWorkers();
+      const rec = start('#fff');
+      rec.add(bitmap(10, 10) as unknown as ImageBitmap);
+      workers[0]!.onmessage!({ data: { ready: true } });
+      const done = rec.stop();
+      const failed = expect(done).rejects.toThrow("The GIF couldn't be made.");
+      await vi.advanceTimersByTimeAsync(60_000);
+      await failed;
+      expect(workers[0]!.terminate).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps no more than fifteen seconds of frames', () => {
+    const rec = start('#fff');
+    for (let i = 0; i < 300; i++) rec.add(bitmap(4, 4) as unknown as ImageBitmap);
+    expect(rec.frames()).toBe(225);
+    expect(drawn).toHaveLength(225);
+  });
+
+  it('a frame that sends faster than asked is thinned out', () => {
+    let t = 0;
+    const rec = startRecording({ fps: 15, background: '#fff', now: () => t });
+    // Sixty a second for half a second: about eight kept, not thirty.
+    for (let i = 0; i < 30; i++) {
+      rec.add(bitmap(4, 4) as unknown as ImageBitmap);
+      t += 1000 / 60;
+    }
+    expect(rec.frames()).toBeGreaterThanOrEqual(7);
+    expect(rec.frames()).toBeLessThanOrEqual(8);
   });
 });
