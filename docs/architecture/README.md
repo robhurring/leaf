@@ -45,16 +45,16 @@ Opening `leaf open docs/` in the app goes like this; the browser and share paths
 - `leaf-protocol` is types only, with no behaviour beyond small helpers for the envelope.
 - `leaf-app`'s library (`src/lib.rs`) holds serve mode, the relay, the host link, and the window model without Tauri, so tests can drive them; the Tauri app itself lives in the binary's modules.
 - The UI talks to the outside world only through its `DocumentSource`, and to the app's window only through the commands and events its sources and the chrome bridge name.
-- In a share, the host is the authority on what a viewer may read; the relay forwards without reading, except to patch each viewer's `welcome`.
+- In a share, the host is the authority on what a viewer may read; the relay forwards file messages without reading them, patches each viewer's `welcome`, and handles presence itself.
 
 ## The documents
 
 The set below follows the code's own divisions. Sharing is split in two, because the host's side lives in the app and the relay is a separate server with its own deployment and failure modes.
 
-- **[protocol.md](protocol.md)**: the message protocol between page and backend. Message families, the `id`/`inReplyTo` envelope, how zod, the JSON Schema export, and the serde types are kept in step, the versioning rules, and how to add a message.
+- **[protocol.md](protocol.md)**: the message protocol between page and backend. Message families, the `id`/`inReplyTo` envelope, how zod, the JSON Schema export, and the serde types are kept in step, the presence messages and how their schemas are named, the versioning rules, and how to add a message.
 - **[core.md](core.md)**: `crates/leaf-core`. The engine and its sessions, the `Source` trait and the disk source, paths and classification, ignore rules, the watcher, search, git info and blame, configuration from flags, environment, and `.env`, and preferences.
 - **[app.md](app.md)**: the desktop side of `crates/leaf-app`. CLI routing, `leaf://` links and the single instance, windows and tabs, the chrome webview over the tab webviews and how they talk, menus, session restore, the raw-file path, serve mode, and logging.
-- **[ui.md](ui.md)**: `packages/ui`. The reader's components, the stores and sources, the render pipeline and viewer registry, lazy chunks, the Stage, decks, live blocks and their sandbox, notebooks, charts, maps, themes, keyboard and commands, and how the UI is tested.
-- **[sharing.md](sharing.md)**: the host's side of sharing and the viewer-only parts of the page. A share per tab, the host link, viewer sessions on the host's engine, the read-only rules, git history kept back, resume after a tab closes, the Share button and menu, and the Run gate.
-- **[relay.md](relay.md)**: the relay server. What it does and does not do, the host↔relay envelope, joining, presence, grace and resume with host keys, raw fetches and backpressure, limits, configuration, deployment, logging, and troubleshooting.
+- **[ui.md](ui.md)**: `packages/ui`. The reader's components, the stores and sources, the render pipeline and viewer registry, lazy chunks, the Stage, decks, live blocks and their sandbox, notebooks, charts, maps, themes, keyboard and commands, the page's part in a share (avatars, following the host's slide, pointers and ink), and how the UI is tested.
+- **[sharing.md](sharing.md)**: the host's side of sharing and the viewer-only parts of the page. A share per tab, the host link, viewer sessions on the host's engine, the read-only rules, git history kept back, the host's presence sends and inbox, resume after a tab closes, the Share button and menu, and the Run gate.
+- **[relay.md](relay.md)**: the relay server. What it does and does not do, the host↔relay envelope, joining, presence (viewer paths, the host's slide and canvas, pointers, kept sticky ink), grace and resume with host keys, raw fetches and backpressure, limits, configuration, deployment, logging, and troubleshooting.
 - **[build-and-release.md](build-and-release.md)**: the `bin/` scripts, the Cargo and npm workspaces, how the UI is embedded in the binary, CI, the tag-triggered release, and the Homebrew cask.
