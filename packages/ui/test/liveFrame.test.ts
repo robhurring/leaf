@@ -85,6 +85,12 @@ describe('live pane frame', () => {
     expect(
       isFromFrame({ leaf: 'live', type: 'snapshot', id: 1, url: 'data:image/png;base64,AA' }),
     ).toBe(true);
+    // A recorded frame is a picture with a size; anything else is turned away.
+    expect(
+      isFromFrame({ leaf: 'live', type: 'frame', bitmap: { width: 4, height: 2, close() {} } }),
+    ).toBe(true);
+    expect(isFromFrame({ leaf: 'live', type: 'frame', bitmap: 'x' })).toBe(false);
+    expect(isFromFrame({ leaf: 'live', type: 'frame' })).toBe(false);
     // Only a PNG of the picture, never a link somewhere.
     expect(isFromFrame({ leaf: 'live', type: 'snapshot', id: 1, url: 'https://x/y.png' })).toBe(
       false,

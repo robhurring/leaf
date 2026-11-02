@@ -300,6 +300,53 @@ describe('live pane harness', () => {
     });
   });
 
+  it('records: posts a frame after drawing, at most fps a second, until told to stop', async () => {
+    // Each grab is a stand-in bitmap that says which canvas it came from.
+    const grabs: unknown[] = [];
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async (src: unknown) => {
+        const bitmap = { width: 10, height: 5, src };
+        grabs.push(bitmap);
+        return bitmap;
+      }),
+    );
+    const transfers: unknown[] = [];
+    vi.mocked(window.parent.postMessage).mockImplementation(((
+      m: unknown,
+      _o: unknown,
+      transfer?: unknown[],
+    ) => {
+      posted.push(m);
+      if (transfer) transfers.push(...transfer);
+    }) as typeof window.postMessage);
+    await run('window.drew = 0; onFrame(() => window.drew++);');
+    const sentFrames = () =>
+      posted.filter((m) => (m as { type: string }).type === 'frame') as { bitmap: unknown }[];
+    frame();
+    send({ leaf: 'live', type: 'record', fps: 15 });
+    // Sixty frames a second for one second: fifteen grabs, not sixty.
+    for (let i = 0; i < 60; i++) {
+      frame(1000 / 60);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(sentFrames().length).toBeGreaterThanOrEqual(14);
+    expect(sentFrames().length).toBeLessThanOrEqual(16);
+    // The pane's own canvas, handed over rather than copied.
+    expect((grabs[0] as { src: unknown }).src).toBe(document.querySelector('canvas'));
+    expect(sentFrames()[0]!.bitmap).toBe(grabs[0]);
+    expect(transfers).toContain(grabs[0]);
+    send({ leaf: 'live', type: 'record-stop' });
+    await vi.advanceTimersByTimeAsync(0);
+    const n = sentFrames().length;
+    for (let i = 0; i < 30; i++) {
+      frame(1000 / 60);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(sentFrames()).toHaveLength(n);
+    vi.unstubAllGlobals();
+  });
+
   it('still works after being turned into source text, as the frame receives it', async () => {
     const copy = new Function(`return ${harness.toString()}`)() as typeof harness;
     await run('onFrame(() => {});', {}, copy);
