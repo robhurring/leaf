@@ -282,3 +282,5 @@ Releases: bump `version` in `Cargo.toml`, merge to main, and push a matching tag
 `docs/examples/` is the living demo: [its README](docs/examples/README.md) maps every feature to a page, and `leaf open docs/examples` is how to see it.
 
 The Rust side is a Cargo workspace in `crates/`: `leaf-protocol` (the message types, tested against the JSON Schema export), `leaf-core` (disk, watcher, preferences, and the transport-free engine), and `leaf-app` (the `leaf` binary: the window, serve mode, the CLI). The web side is in `packages/`: `protocol` (the message schemas, the source of truth both sides are tested against) and `ui` (the React reader that runs in the window and in browsers).
+
+[docs/architecture](docs/architecture/README.md) describes each subsystem in depth, the relay included: start there before changing one.
