@@ -4,11 +4,11 @@
 
 ## What it is and is not
 
-The relay forwards leaf protocol messages between a host and its viewers inside a small envelope, and never reads them, with one exception: it patches each viewer's `welcome` (below). The module comment in `relay/mod.rs` states the rest of its contract: memory only, so a restart ends every share and hosts come back with their keys.
+The relay forwards leaf protocol messages between a host and its viewers inside a small envelope, and does not read the ones about files. It acts on a few itself: it patches each viewer's `welcome`, it keeps track of who is reading where (presence), and it carries the host's slide, open canvas, pointer and ink to the viewers, and the viewers' pointers to each other and the host (below). The module comment in `relay/mod.rs` states the rest of its contract: memory only, so a restart ends every share and hosts come back with their keys.
 
 That gives it a short list of things it does not do:
 
-- It stores nothing. There is no database and no disk; files pass through as messages and byte streams and are not kept or cached.
+- It stores nothing durable. There is no database and no disk; files pass through as messages and byte streams and are not kept or cached. What it does hold, in memory and only while the share lasts, is the latest of each piece of live state: each viewer's path, the host's path, slide and open canvas, and the host's sticky strokes.
 - It holds no documents of its own. Every answer a viewer gets was produced by the host's engine, on the host's machine, from the host's disk.
 - It does not decide what a viewer may read. The host is the authority on that (read-only messages, nothing outside the root, nothing ignored); see [sharing.md](sharing.md).
 - It does not authenticate viewers. The share id is all a viewer needs to join, which is why ids are drawn from a large word list and why guessing is rate-limited.
@@ -70,15 +70,17 @@ The host and relay exchange JSON text frames tagged by `type`, defined in `crate
 
 What the host sends (`HostToRelay`):
 
-| Message                                                      | Meaning                                                                                                                      |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `share {protocol, relayProtocol, name, root, mode, resume?}` | The first frame: start a share, or take one back with `resume {id, hostKey}`                                                 |
-| `toViewer {viewer, msg}`                                     | A leaf `ServerMessage` for one viewer                                                                                        |
-| `path {path?}`                                               | What the host is reading now, for presence                                                                                   |
-| `fetched {req, status, headers}`                             | The head of a raw fetch's reply; the body follows in binary frames                                                           |
-| `end`                                                        | End the share for everyone and free the id                                                                                   |
-| `pong`                                                       | The answer to the relay's `ping`                                                                                             |
-| `slide`, `stage`, `pointer`, `ink`, `inkUndo`, `inkClear`    | Defined for following the host; this relay accepts them and does nothing with them yet (they are logged at debug as ignored) |
+| Message                                                      | Meaning                                                                                          |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `share {protocol, relayProtocol, name, root, mode, resume?}` | The first frame: start a share, or take one back with `resume {id, hostKey}`                     |
+| `toViewer {viewer, msg}`                                     | A leaf `ServerMessage` for one viewer                                                            |
+| `path {path?}`                                               | What the host is reading now, for presence                                                       |
+| `fetched {req, status, headers}`                             | The head of a raw fetch's reply; the body follows in binary frames                               |
+| `end`                                                        | End the share for everyone and free the id                                                       |
+| `pong`                                                       | The answer to the relay's `ping`                                                                 |
+| `slide {slide?}`, `stage {stage?}`                           | The host's deck slide and the canvas it has open (absent: none); kept and carried in `presence`  |
+| `pointer {pointer?}`                                         | Where the host's pointer is on its open canvas (absent: it left)                                 |
+| `ink {stroke}`, `inkUndo`, `inkClear`                        | A finished stroke, or taking back the last or all of the host's strokes on one (document, block) |
 
 What the relay sends (`RelayToHost`):
 
@@ -93,9 +95,10 @@ What the relay sends (`RelayToHost`):
 | `pause {req}` / `resume {req}`                                | Backpressure on a fetch's bytes                                               |
 | `ping`                                                        | Every 25 seconds; the host answers `pong`                                     |
 | `error {code, message}`                                       | A refusal before closing: `version` or `bad-key`                              |
-| `presence`, `pointer`                                         | Defined for later; this relay does not send them, and the host ignores them   |
+| `presence {viewers}`                                          | Every viewer with where each is reading, whenever that changes                |
+| `pointer {viewer, pointer?}`                                  | A viewer's pointer on a canvas the host may have open                         |
 
-`shared.capabilities` names what a relay can carry beyond the basics (such as `presence`); an older relay names none, and this one currently sends an empty list. Both `viewers` and `capabilities` default to empty when absent, so a host can read an older relay's `shared` (the round-trip test in `relay.rs` checks exactly that).
+`shared.capabilities` names what a relay can carry beyond the basics. This relay lists `presence`, meaning it understands `slide`, `stage`, `pointer` and the ink messages and sends `presence` and `pointer` to the host; an older relay names none, and the host then sends none of them (see [sharing.md](sharing.md)), so the relay and the app can be updated in either order. Both `viewers` and `capabilities` default to empty when absent, so a host can read an older relay's `shared` (the round-trip test in `relay.rs` checks exactly that).
 
 Binary frames carry raw file bytes from host to relay: a 4-byte big-endian `req`, then at most `CHUNK_BYTES` (256 KiB) of data. An empty payload after the `req` ends that fetch's body.
 
@@ -123,7 +126,29 @@ That `welcome` is the one message the relay changes. In `Relay::to_viewer` it in
 
 ## Presence
 
-Whenever who is in a share changes, or the host's reading position changes, every viewer gets a `presence` message: the host as a `Peer`, `hostPath` (from the host's last `path`), every viewer in join order, and `you`, the receiving viewer's own id. It goes out on a join, a leave, a drop, an expel, a `path`, and a resume. The viewer's page shows it in the share banner (`packages/ui/src/share/ShareBanner.tsx`), and when the relay named a viewer who came without a name, the page saves that name in `localStorage` (`leaf.share.name`) and sends it in later hellos.
+The relay keeps the latest of who is where, not a history, and `Share::presence` sends it whenever it changes: on a join, a leave, a drop, an expel, the host's `path`, `slide` or `stage`, a viewer's `at`, and a resume. Each viewer gets a `presence` message with the host as a `Peer`, `hostPath`, every viewer in join order with their `path`, `you` (the receiving viewer's own id), and the host's `slide` and `stage` when it has them. The host gets `RelayToHost::Presence {viewers}` at the same moments, which its app turns into a `presence` for the host's own tab ([sharing.md](sharing.md)).
+
+### Viewer paths
+
+A viewer says which document it is on with an `at {path}` frame. The relay handles `at` itself and never forwards it to the host's engine. `Relay::viewer_at` keeps the path only if `clean_share_path` accepts it: relative, with no `..`, no backslash, no leading `/`, at most 1024 bytes (`MAX_PATH_LEN`), and joined again without empty or `.` parts. A path the viewer is already on is skipped, and frames closer together than 250 ms (`AT_MIN_GAP`, four a second) are dropped, so a viewer flicking through files cannot flood everyone with presence. A missing or rejected path changes nothing. The check is the spec's anti-goal in code: a viewer's report must not reveal a path the host did not share.
+
+### The host's slide and canvas
+
+`slide {path, index}` says which slide of which deck the host is on, and `stage {docPath, blockHash}` which block or file canvas the host has open large; each without a value means none. The relay keeps the latest of each on the share and carries them in every `presence`, so a viewer who joins late, or opens the deck later, lands on the host's slide and knows which block the host is looking at.
+
+### Pointers
+
+Pointers are forwarded and forgotten. A host `pointer` goes to the viewers whose path is the pointer's document, as a `pointer {peer: "host", pointer}` server message; a pointer without a value (it left) goes to every viewer. A viewer's `pointer` frame is handled by `Relay::viewer_pointer` and is accepted only on the document that viewer last reported with `at`, with a path and block hash of at most 1024 bytes. Frames closer together than 50 ms (`POINTER_MIN_GAP`, twenty a second) are dropped, except a gone pointer, which always goes through so it does not linger on the others' screens. It is sent to the other viewers on that document, never back to its sender, and to the host as `RelayToHost::Pointer` only when the host is connected and its queue is at least half free. The code gives the reason: a pointer is never buffered for a host that is away, and a burst of them must never fill the queue so that the next real frame marks the host behind.
+
+Every pointer and stroke to a viewer goes out with `offer_drop`: when the viewer's queue is full the frame is dropped, and the viewer is neither marked behind nor dropped. Presence traffic must never slow file traffic.
+
+### Ink
+
+The host's `ink {stroke}` goes to the viewers on the stroke's document. When the stroke is sticky the relay also keeps it, per (document, block), in a bounded map: at most 50 canvases (`MAX_STICKY_CANVASES`) and 200 strokes each (`MAX_STICKY_STROKES`), the oldest canvas or stroke dropped first. When a viewer's `at` lands on a document, `send_kept` sends that viewer the kept strokes of every canvas on it, so a viewer arriving late sees what the host left. Fading strokes are forwarded and not kept. `inkUndo {docPath, blockHash}` removes the canvas's last kept stroke and `inkClear` removes them all; both are passed on to the viewers on that document. Kept strokes last as long as the share, grace included, and go with it.
+
+### Names
+
+When the relay named a viewer who came without a name, the viewer's page saves that name in `localStorage` (`leaf.share.name`) and sends it in later hellos.
 
 ## Ending, expelling, and leaving
 
@@ -177,21 +202,27 @@ All share state sits behind one mutex in `Relay`, and every transition is synchr
 - A viewer that falls that far behind is dropped as if it had left: the host hears `left` and the others get presence.
 - A host that falls that far behind is treated as dropped, and its share goes into grace. Its frames are kept in the per-viewer buffer, so nothing is lost if it resumes in time.
 
+Pointers and strokes are the exception: they are offered with `offer_drop` and simply dropped for a full viewer queue, and a viewer's pointer reaches the host only while the host's queue is at least half free (see Presence above).
+
 `Relay::settle` finishes each change: it drops the viewers whose queues were full, sends presence again, and repeats until no queue overflowed, then starts grace if the host's queue did. The unit tests at the end of `share.rs` exercise both cases.
 
 ## Limits
 
-| Limit                   | Value         | Where                            | What happens                                                            |
-| ----------------------- | ------------- | -------------------------------- | ----------------------------------------------------------------------- |
-| Viewers per share       | 100           | `share::MAX_VIEWERS`             | The next join gets "this share is full"                                 |
-| Raw fetches per share   | 8 at once     | `share::MAX_FETCHES`             | 429 "too many files at once"                                            |
-| Outgoing queue          | 256 frames    | `share::QUEUE_FRAMES`            | The socket is dropped (viewer) or goes into grace (host)                |
-| Buffer while away       | 64 per viewer | `share::BUFFER_PER_VIEWER`       | The oldest frame is dropped                                             |
-| Viewer frame            | 1 MiB         | `MAX_VIEWER_FRAME`               | The socket is closed                                                    |
-| Host frame              | 4 MiB         | `MAX_HOST_FRAME`                 | Room for a file at leaf's 2 MiB inline limit, base64'd, in its envelope |
-| First frame             | 10 s          | `FIRST_FRAME_TIMEOUT`            | The socket is closed                                                    |
-| Ping / pong             | 25 s / 10 s   | `PING_EVERY`, `PONG_WITHIN`      | A host that misses its pong is treated as dropped                       |
-| Unknown ids per address | 10 per 60 s   | `limits::MAX_FAILURES`, `WINDOW` | Viewer joins, share health and raw fetches get 429                      |
+| Limit                       | Value                     | Where                                              | What happens                                                            |
+| --------------------------- | ------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------- |
+| Viewers per share           | 100                       | `share::MAX_VIEWERS`                               | The next join gets "this share is full"                                 |
+| Raw fetches per share       | 8 at once                 | `share::MAX_FETCHES`                               | 429 "too many files at once"                                            |
+| Outgoing queue              | 256 frames                | `share::QUEUE_FRAMES`                              | The socket is dropped (viewer) or goes into grace (host)                |
+| Buffer while away           | 64 per viewer             | `share::BUFFER_PER_VIEWER`                         | The oldest frame is dropped                                             |
+| Viewer frame                | 1 MiB                     | `MAX_VIEWER_FRAME`                                 | The socket is closed                                                    |
+| Host frame                  | 4 MiB                     | `MAX_HOST_FRAME`                                   | Room for a file at leaf's 2 MiB inline limit, base64'd, in its envelope |
+| First frame                 | 10 s                      | `FIRST_FRAME_TIMEOUT`                              | The socket is closed                                                    |
+| Ping / pong                 | 25 s / 10 s               | `PING_EVERY`, `PONG_WITHIN`                        | A host that misses its pong is treated as dropped                       |
+| Unknown ids per address     | 10 per 60 s               | `limits::MAX_FAILURES`, `WINDOW`                   | Viewer joins, share health and raw fetches get 429                      |
+| Viewer `at`                 | one per 250 ms            | `share::AT_MIN_GAP`                                | Faster frames are dropped                                               |
+| Viewer pointer              | one per 50 ms             | `share::POINTER_MIN_GAP`                           | Faster frames are dropped (a gone pointer always passes)                |
+| Path or hash a viewer names | 1024 bytes                | `share::MAX_PATH_LEN`                              | The `at` or pointer is ignored                                          |
+| Kept sticky ink             | 50 canvases × 200 strokes | `share::MAX_STICKY_CANVASES`, `MAX_STICKY_STROKES` | The oldest canvas or stroke is dropped                                  |
 
 The join limit in `relay/limits.rs` counts an address that keeps asking for share ids that don't exist, which is what guessing looks like. A miss counts once per address and id per window: a viewer page left open on an ended share asks for the same id again and again (its health probe runs every two seconds), which tells it nothing new, while walking the id space takes distinct ids. Addresses whose misses have all aged out are dropped from the map so it cannot grow without bound.
 
@@ -244,12 +275,15 @@ The default level is `warn`, which shows only trouble: hosts refused (`host refu
 4. The relay checks the versions, picks a fresh three-word id, stores the share, and answers `shared` with the id, the host key, `https://<relay>/s/<id>` and `leaf://relay/<relay>/s/<id>`. The app keeps the key and shows the links in the Share menu.
 5. The host copies the web link to someone, who opens it in a browser. The relay serves the reader page under `/s/<id>`.
 6. The page opens `/s/<id>/ws`. The relay checks the origin, the join limit, and that the share exists, then waits for the page's `hello`.
-7. The relay gives the viewer an id and a colour, sends the host `joined` and the hello as `fromViewer`, and sends everyone presence.
+7. The relay gives the viewer an id and a colour, sends the host `joined` and the hello as `fromViewer`, and sends everyone presence, the host included.
 8. The host opens an engine session for the viewer, answers the hello with a `welcome`, and sends it back in `toViewer`. The relay adds the share's info, takes out preferences, points `rawBase` at itself, and delivers it.
 9. The page asks for the tree and a document; each message goes to the host as `fromViewer`, the host checks it is allowed and inside the share, and the engine's replies come back as `toViewer`. When the file changes on the host's disk, the engine's `changed` push follows the same way.
-10. The document has an image. The browser requests `/s/<id>/raw/pics/a.png`; the relay sends the host `fetch`, the host answers `fetched` and streams the file in binary frames, and the relay streams them to the browser.
-11. The host switches documents; the app sends `path`, and every viewer's banner says what the host is reading.
-12. The host chooses End session. The app sends `end`; the relay tells every viewer the share ended and frees the id.
+10. The page also sends `at` with the document's path. The relay checks and records it, sends everyone presence (the avatars on that file in every tree move), and sends the viewer any sticky strokes the host left on that document.
+11. The document has an image. The browser requests `/s/<id>/raw/pics/a.png`; the relay sends the host `fetch`, the host answers `fetched` and streams the file in binary frames, and the relay streams them to the browser.
+12. The host switches documents; the app sends `path`, and every viewer's banner says what the host is reading.
+13. The host opens a deck. The app sends `slide`; the relay keeps it and sends presence, and a viewer on that deck moves to the host's slide.
+14. The host opens a diagram large and draws on it. The app sends `stage`, then the host's coalesced `pointer` positions and each finished `ink` stroke; the relay keeps the canvas in presence, sends pointer and ink to the viewers on that document, keeps the sticky strokes, and passes the viewers' own pointers on that document to each other and to the host.
+15. The host chooses End session. The app sends `end`; the relay tells every viewer the share ended and frees the id.
 
 ## Troubleshooting
 
@@ -269,8 +303,10 @@ The default level is `warn`, which shows only trouble: hosts refused (`host refu
 
 **Images or media fail to load for viewers.** Check the raw responses: 503 means the host is reconnecting, 504 means the host didn't answer `fetch` within 15 seconds, and 429 means eight fetches were already running for the share. A body that ends early with `host went quiet mid-body` means the host stopped sending for 30 seconds.
 
+**No avatars, no slide following, no pointers.** The relay is older than presence and lists no `presence` capability in `shared`, so the host sends none of it. Update the relay; files still work either way.
+
 **A viewer page keeps reconnecting to a share that ended.** It shouldn't: `WsSource` stops on an `ended` status, a full share, or a protocol refusal. An unknown share closes with 4404; repeated health probes for that one id count as a single miss, so they don't trip the join limit.
 
 ## Tests
 
-`crates/leaf-app/tests/relay.rs` drives a real relay over sockets and HTTP: ids and URLs, the patched welcome, version refusal, expelling, ending, grace and resume with buffered replay, a host replacing its own link, a restarted relay accepting the same key, the viewer cap, silent and oversized sockets, the join limit with and without a trusted proxy, raw fetches with cancel, pause and resume, header filtering and the sandbox, and a host going quiet mid-body. `crates/leaf-app/tests/sharing.rs` runs the host link against a real relay and engine. The unit tests in `relay/share.rs`, `relay/hostkey.rs`, `relay/limits.rs` and `relay/words.rs` cover the drop rules, keys, limits and the word list.
+`crates/leaf-app/tests/relay.rs` drives a real relay over sockets and HTTP: ids and URLs, the patched welcome, version refusal, expelling, ending, grace and resume with buffered replay, a host replacing its own link, a restarted relay accepting the same key, the viewer cap, silent and oversized sockets, the join limit with and without a trusted proxy, raw fetches with cancel, pause and resume, header filtering and the sandbox, and a host going quiet mid-body. The unit tests in `relay/share.rs` cover presence: `at` reaching everyone and the host, an `at` outside the share ignored, the slide and canvas reaching a late viewer, pointers reaching only the viewers on a document and dropped rather than queued for a full viewer, and the sticky ink bounds. `crates/leaf-app/tests/sharing.rs` runs the host link against a real relay and engine. The unit tests in `relay/share.rs`, `relay/hostkey.rs`, `relay/limits.rs` and `relay/words.rs` cover the drop rules, keys, limits and the word list.
