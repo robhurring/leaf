@@ -25,12 +25,13 @@ function copyWay(): 'app' | 'yes' | 'try' | 'no' {
   return 'try';
 }
 
-async function copyGif(gif: Promise<Blob>, way: 'app' | 'yes' | 'try') {
+async function copyGif(gif: Promise<Blob>, way: 'app' | 'yes' | 'try', name: string) {
   if (way === 'app') {
+    // The bytes go as the request's body, not as JSON; the file is named as a download is.
     const bytes = new Uint8Array(await (await gif).arrayBuffer());
     const { invoke } = await import('@tauri-apps/api/core');
     try {
-      await invoke('leaf_copy_gif', bytes);
+      await invoke('leaf_copy_gif', bytes, { headers: { 'leaf-name': name } });
     } catch (e) {
       appCanCopy = false;
       throw e;
@@ -224,7 +225,9 @@ export function RecordControls({ rec }: { rec: GifRecorder }) {
             title={way === 'no' ? NO_COPY : 'Copy GIF'}
             disabled={way === 'no'}
             data-result={result?.id === 'copy' ? (result.ok ? 'ok' : 'failed') : undefined}
-            onClick={() => way !== 'no' && run('copy', () => copyGif(phase.gif, way), NO_COPY)}
+            onClick={() =>
+              way !== 'no' && run('copy', () => copyGif(phase.gif, way, rec.name), NO_COPY)
+            }
           >
             {iconOr('copy', <Copy size={15} />)}
           </button>

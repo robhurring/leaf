@@ -5,6 +5,8 @@ import type { ReactElement } from 'react';
 vi.mock('../src/viewers/live/libs.js', () => ({
   loadThreeLibs: vi.fn(async () => ({ three: 'window.THREE = {};' })),
 }));
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
 const { viewers } = await import('../src/viewers/index.js');
 const { registries } = await import('../src/render/registries/index.js');
@@ -402,6 +404,33 @@ describe('recording a GIF', () => {
     fireEvent.click(button('Stop recording'));
     expect(sent.at(-1)).toEqual({ leaf: 'live', type: 'pause' });
     expect(button('Play')).toBeTruthy();
+  });
+
+  // Last: once the app says no, it stops offering for the rest of the session.
+  it('in the app, Copy hands the GIF to leaf, and is turned off where leaf says no', async () => {
+    (window as unknown as { __TAURI_INTERNALS__: object }).__TAURI_INTERNALS__ = {};
+    try {
+      invoke.mockResolvedValueOnce(undefined);
+      await recordTwo();
+      fireEvent.click(button('Copy GIF'));
+      await vi.waitFor(() => expect(invoke).toHaveBeenCalled());
+      const [cmd, bytes, opts] = invoke.mock.calls.at(-1)!;
+      expect(cmd).toBe('leaf_copy_gif');
+      expect(String.fromCharCode(...(bytes as Uint8Array).slice(0, 6))).toBe('GIF89a');
+      expect(opts).toEqual({ headers: { 'leaf-name': `doc-${contentHash(SINE)}.gif` } });
+      await vi.waitFor(() => expect(button('Copy GIF').dataset.result).toBe('ok'));
+
+      invoke.mockRejectedValueOnce('copying a GIF is only available on macOS');
+      fireEvent.click(button('Copy GIF'));
+      await vi.waitFor(() =>
+        expect((button('Copy GIF') as HTMLButtonElement).title).toBe(
+          "This browser can't copy GIFs; download instead",
+        ),
+      );
+      expect((button('Copy GIF') as HTMLButtonElement).disabled).toBe(true);
+    } finally {
+      delete (window as unknown as { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__;
+    }
   });
 });
 
