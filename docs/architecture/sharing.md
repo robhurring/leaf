@@ -62,11 +62,11 @@ When the relay's `shared` lists the `presence` capability (checked at start and 
 
 - `set_slide` and `set_stage`: the deck slide and the canvas the host has open, or none. The link remembers both and sends them again after a reconnect.
 - `pointer`: where the host's pointer is on its open canvas. Pointers are coalesced, latest wins: the handle holds one pending value in a `watch` channel, and the link sends whatever is newest when the socket is free, so a pointer waiting behind a large file never queues up a backlog. Whatever was pending while the link was away is discarded on reconnect, since a pointer goes stale.
-- `ink`, `ink_undo`, `ink_clear`: a finished stroke, or taking back the last or all of the host's strokes on one block. Ink sent while the link is away is not kept.
+- `ink`, `inking`, `ink_undo`, `ink_clear`: a finished stroke, the points added to one still being drawn, or taking back the last or all of the host's strokes on one block. Ink sent while the link is away is not kept.
 
-These come from the host's own tab. Its reader sends `slide`, `stage`, `pointer`, `ink`, `inkUndo` and `inkClear` as ordinary client messages through `leaf_send`; `tabbed_share::host_bound` picks them out before they reach the engine, and `from_host_tab` hands them to the tab's `ShareHandle`. A tab that is not shared drops them, except that the app remembers its slide and canvas in `AppState::presentation` (a `Presentation`, forgotten when the tab closes), so a share that starts later announces them at once.
+These come from the host's own tab. Its reader sends `slide`, `stage`, `pointer`, `ink`, `inking`, `inkUndo` and `inkClear` as ordinary client messages through `leaf_send`; `tabbed_share::host_bound` picks them out before they reach the engine, and `from_host_tab` hands them to the tab's `ShareHandle`. A tab that is not shared drops them, except that the app remembers its slide and canvas in `AppState::presentation` (a `Presentation`, forgotten when the tab closes), so a share that starts later announces them at once.
 
-The other way, the link has an inbox for the host's tab. `RelayToHost::Presence` becomes a `presence` server message with the host as `you` (so the host never sees its own avatar), and `RelayToHost::Pointer` becomes a `pointer` from that viewer. `forward_inbox` pushes both to the tab through the same `emit` path as the engine's replies, so the host's reader stores them exactly as a viewer's page would. When the share finishes, the link sends one last, empty `presence`, or the host's tab would keep the last viewers' avatars after the share ended.
+The other way, the link has an inbox for the host's tab. `RelayToHost::Presence` becomes a `presence` server message with the host as `you` (so the host never sees its own avatar), and `RelayToHost::Pointer`, `Ink`, `Inking`, `InkUndo` and `InkClear` become the matching server messages with that viewer as `peer`. `forward_inbox` pushes them all to the tab through the same `emit` path as the engine's replies, so the host's reader stores them exactly as a viewer's page would. When the share finishes, the link sends one last, empty `presence`, or the host's tab would keep the last viewers' avatars after the share ended.
 
 ## The Share button and menu
 
@@ -104,7 +104,7 @@ The gate applies only where the store has a `share`, which is set only from a re
 
 ## Not yet
 
-The code has room for more than it does today. `leaf share` prints that it is not yet available. The app link (`leaf://relay/<relay>/s/<id>`) is handed out, but the README says it opens in leaf only once `leaf connect` ships. Viewers' ink stays on their own page; only the host's strokes are shared, and only finished ones. Following the host is limited to slides: opening files moves no one else. The Run gate's "allow" is not saved.
+The code has room for more than it does today. `leaf share` prints that it is not yet available. The app link (`leaf://relay/<relay>/s/<id>`) is handed out, but the README says it opens in leaf only once `leaf connect` ships. Following the host is limited to slides: opening files moves no one else. The Run gate's "allow" is not saved.
 
 ## Tests
 

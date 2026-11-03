@@ -4,7 +4,7 @@
 
 ## What it is and is not
 
-The relay forwards leaf protocol messages between a host and its viewers inside a small envelope, and does not read the ones about files. It acts on a few itself: it patches each viewer's `welcome`, it keeps track of who is reading where (presence), and it carries the host's slide, open canvas, pointer and ink to the viewers, and the viewers' pointers to each other and the host (below). The module comment in `relay/mod.rs` states the rest of its contract: memory only, so a restart ends every share and hosts come back with their keys.
+The relay forwards leaf protocol messages between a host and its viewers inside a small envelope, and does not read the ones about files. It acts on a few itself: it patches each viewer's `welcome`, it keeps track of who is reading where (presence), and it carries the host's slide and open canvas to the viewers, and everyone's pointers and ink to the others on the same document, the host included (below). The module comment in `relay/mod.rs` states the rest of its contract: memory only, so a restart ends every share and hosts come back with their keys.
 
 That gives it a short list of things it does not do:
 
@@ -70,17 +70,17 @@ The host and relay exchange JSON text frames tagged by `type`, defined in `crate
 
 What the host sends (`HostToRelay`):
 
-| Message                                                      | Meaning                                                                                          |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| `share {protocol, relayProtocol, name, root, mode, resume?}` | The first frame: start a share, or take one back with `resume {id, hostKey}`                     |
-| `toViewer {viewer, msg}`                                     | A leaf `ServerMessage` for one viewer                                                            |
-| `path {path?}`                                               | What the host is reading now, for presence                                                       |
-| `fetched {req, status, headers}`                             | The head of a raw fetch's reply; the body follows in binary frames                               |
-| `end`                                                        | End the share for everyone and free the id                                                       |
-| `pong`                                                       | The answer to the relay's `ping`                                                                 |
-| `slide {slide?}`, `stage {stage?}`                           | The host's deck slide and the canvas it has open (absent: none); kept and carried in `presence`  |
-| `pointer {pointer?}`                                         | Where the host's pointer is on its open canvas (absent: it left)                                 |
-| `ink {stroke}`, `inkUndo`, `inkClear`                        | A finished stroke, or taking back the last or all of the host's strokes on one (document, block) |
+| Message                                                      | Meaning                                                                                                                               |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `share {protocol, relayProtocol, name, root, mode, resume?}` | The first frame: start a share, or take one back with `resume {id, hostKey}`                                                          |
+| `toViewer {viewer, msg}`                                     | A leaf `ServerMessage` for one viewer                                                                                                 |
+| `path {path?}`                                               | What the host is reading now, for presence                                                                                            |
+| `fetched {req, status, headers}`                             | The head of a raw fetch's reply; the body follows in binary frames                                                                    |
+| `end`                                                        | End the share for everyone and free the id                                                                                            |
+| `pong`                                                       | The answer to the relay's `ping`                                                                                                      |
+| `slide {slide?}`, `stage {stage?}`                           | The host's deck slide and the canvas it has open (absent: none); kept and carried in `presence`                                       |
+| `pointer {pointer?}`                                         | Where the host's pointer is on its open canvas (absent: it left)                                                                      |
+| `ink {stroke}`, `inking {stroke}`, `inkUndo`, `inkClear`     | A finished stroke, the points added to one in progress, or taking back the last or all of the host's strokes on one (document, block) |
 
 What the relay sends (`RelayToHost`):
 
@@ -97,8 +97,10 @@ What the relay sends (`RelayToHost`):
 | `error {code, message}`                                       | A refusal before closing: `version` or `bad-key`                              |
 | `presence {viewers}`                                          | Every viewer with where each is reading, whenever that changes                |
 | `pointer {viewer, pointer?}`                                  | A viewer's pointer on a canvas the host may have open                         |
+| `ink {viewer, stroke}`, `inking {viewer, stroke}`             | A viewer's finished stroke, or the points added to one in progress            |
+| `inkUndo {viewer, docPath, blockHash}`, `inkClear {…}`        | A viewer took back its last stroke, or all of its strokes, on a canvas        |
 
-`shared.capabilities` names what a relay can carry beyond the basics. This relay lists `presence`, meaning it understands `slide`, `stage`, `pointer` and the ink messages and sends `presence` and `pointer` to the host; an older relay names none, and the host then sends none of them (see [sharing.md](sharing.md)), so the relay and the app can be updated in either order. Both `viewers` and `capabilities` default to empty when absent, so a host can read an older relay's `shared` (the round-trip test in `relay.rs` checks exactly that).
+`shared.capabilities` names what a relay can carry beyond the basics. This relay lists `presence`, meaning it understands `slide`, `stage`, `pointer` and the ink messages and sends `presence`, `pointer` and viewers' ink to the host; an older relay names none, and the host then sends none of them (see [sharing.md](sharing.md)), so the relay and the app can be updated in either order. Both `viewers` and `capabilities` default to empty when absent, so a host can read an older relay's `shared` (the round-trip test in `relay.rs` checks exactly that).
 
 Binary frames carry raw file bytes from host to relay: a 4-byte big-endian `req`, then at most `CHUNK_BYTES` (256 KiB) of data. An empty payload after the `req` ends that fetch's body.
 
@@ -144,7 +146,9 @@ Every pointer and stroke to a viewer goes out with `offer_drop`: when the viewer
 
 ### Ink
 
-The host's `ink {stroke}` goes to the viewers on the stroke's document. When the stroke is sticky the relay also keeps it, per (document, block), in a bounded map: at most 50 canvases (`MAX_STICKY_CANVASES`) and 200 strokes each (`MAX_STICKY_STROKES`), the oldest canvas or stroke dropped first. When a viewer's `at` lands on a document, `send_kept` sends that viewer the kept strokes of every canvas on it, so a viewer arriving late sees what the host left. Fading strokes are forwarded and not kept. `inkUndo {docPath, blockHash}` removes the canvas's last kept stroke and `inkClear` removes them all; both are passed on to the viewers on that document. Kept strokes last as long as the share, grace included, and go with it.
+Everyone draws. A peer's `ink {stroke}` goes to the viewers on the stroke's document as `ink {peer, stroke}`, never back to the sender; a viewer's goes to the host too, as `RelayToHost::Ink`, through the host queue (buffered while the host is away, like any viewer message). A viewer's ink is accepted only on the document it last reported with `at`, with path, hash and id of at most 1024 bytes (`Relay::viewer_ink`). When the stroke is sticky the relay also keeps it with who drew it, per (document, block), in a bounded map: at most 50 canvases (`MAX_STICKY_CANVASES`) and 200 strokes each (`MAX_STICKY_STROKES`), the oldest canvas or stroke dropped first. When a viewer's `at` lands on a document, `send_kept` sends that viewer the kept strokes of every canvas on it, each with its `peer`, so a viewer arriving late sees what everyone left. Fading strokes are forwarded and not kept. `inkUndo {docPath, blockHash}` removes the sender's last kept stroke on the canvas and `inkClear` removes all of the sender's; both are passed on with the `peer`, so each page takes back only that peer's strokes. Kept strokes last as long as the share, grace included, and go with it.
+
+A stroke is also shown while it is drawn. `inking {stroke}` carries the points added since the sender's last frame for that stroke id (at most 256, `MAX_INKING_POINTS`, or the frame is dropped); the relay passes it to the viewers on the document with `offer_drop`, to the host only while the host is here with half its queue free (like a pointer), and keeps nothing. The finished `ink` that follows replaces it on every screen.
 
 ### Names
 

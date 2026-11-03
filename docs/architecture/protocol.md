@@ -31,42 +31,42 @@ Large file bytes do not travel as messages when they don't have to. A `file` mes
 
 Client messages (`packages/protocol/src/client.ts`, `ClientMessage` in `client.rs`):
 
-| Family    | Messages                                                                                                                                                |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Handshake | `hello {protocol, name?}`                                                                                                                               |
-| Reading   | `list {path?}`, `read {path}`, `subscribe {path}`, `unsubscribe {path}`                                                                                 |
-| Searching | `search {q, limit?}` (names), `searchText {q, limit?}` (lines of text)                                                                                  |
-| Git       | `blame {path}`                                                                                                                                          |
-| Settings  | `preferences {preferences}`: a patch of reader settings for the server to keep                                                                          |
-| Presence  | `at {path?}`, `slide {slide?}`, `stage {stage?}`, `pointer {pointer?}`, `ink {stroke}`, `inkUndo {docPath, blockHash}`, `inkClear {docPath, blockHash}` |
+| Family    | Messages                                                                                                                                                                   |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Handshake | `hello {protocol, name?}`                                                                                                                                                  |
+| Reading   | `list {path?}`, `read {path}`, `subscribe {path}`, `unsubscribe {path}`                                                                                                    |
+| Searching | `search {q, limit?}` (names), `searchText {q, limit?}` (lines of text)                                                                                                     |
+| Git       | `blame {path}`                                                                                                                                                             |
+| Settings  | `preferences {preferences}`: a patch of reader settings for the server to keep                                                                                             |
+| Presence  | `at {path?}`, `slide {slide?}`, `stage {stage?}`, `pointer {pointer?}`, `ink {stroke}`, `inking {stroke}`, `inkUndo {docPath, blockHash}`, `inkClear {docPath, blockHash}` |
 
 Server messages (`server.ts`, `ServerMessage` in `server.rs`):
 
-| Family    | Messages                                                                                                                                                      |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Handshake | `welcome {protocol, root, config, capabilities, participant, preferences?, share?}`                                                                           |
-| Reading   | `tree {path, entries}`, `file {…}`                                                                                                                            |
-| Pushes    | `changed {path, change, from?}`: created, modified, deleted, renamed                                                                                          |
-| Searching | `matches {q, entries}`, `textMatches {q, hits}`                                                                                                               |
-| Git       | `blameHunks {path, hunks, repoUrl?}`                                                                                                                          |
-| Sharing   | `presence {host, hostPath?, viewers, you, slide?, stage?}`, `shareStatus {state, reason?}`, `pointer {peer, pointer?}`, `ink {stroke}`, `inkUndo`, `inkClear` |
-| Errors    | `error {code, message, path?}` with `code` one of `not_found`, `outside_root`, `unsupported`, `bad_request`, `internal`                                       |
+| Family    | Messages                                                                                                                                                                                                         |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Handshake | `welcome {protocol, root, config, capabilities, participant, preferences?, share?}`                                                                                                                              |
+| Reading   | `tree {path, entries}`, `file {…}`                                                                                                                                                                               |
+| Pushes    | `changed {path, change, from?}`: created, modified, deleted, renamed                                                                                                                                             |
+| Searching | `matches {q, entries}`, `textMatches {q, hits}`                                                                                                                                                                  |
+| Git       | `blameHunks {path, hunks, repoUrl?}`                                                                                                                                                                             |
+| Sharing   | `presence {host, hostPath?, viewers, you, slide?, stage?}`, `shareStatus {state, reason?}`, `pointer {peer, pointer?}`, `ink {peer, stroke}`, `inking {peer, stroke}`, `inkUndo {peer, …}`, `inkClear {peer, …}` |
+| Errors    | `error {code, message, path?}` with `code` one of `not_found`, `outside_root`, `unsupported`, `bad_request`, `internal`                                                                                          |
 
 ### Presence messages
 
 The presence messages carry live state in a share and are never answered. Who handles them depends on where they are sent:
 
-- A viewer's page sends `at {path}` when it opens a document and `pointer` while its pointer is over a canvas. The relay handles both itself and never passes them to the host's engine ([relay.md](relay.md)).
-- The host's own tab sends `slide`, `stage`, `pointer`, `ink`, `inkUndo` and `inkClear`. The app picks them out before the engine and hands them to the tab's share, which sends them to the relay inside the host-link envelope ([sharing.md](sharing.md)).
+- A viewer's page sends `at {path}` when it opens a document, `pointer` while its pointer is over a canvas, and `ink`, `inking`, `inkUndo` and `inkClear` as it draws there. The relay handles all of these itself and never passes them to the host's engine ([relay.md](relay.md)).
+- The host's own tab sends `slide`, `stage`, `pointer`, `ink`, `inking`, `inkUndo` and `inkClear`. The app picks them out before the engine and hands them to the tab's share, which sends them to the relay inside the host-link envelope ([sharing.md](sharing.md)).
 - Anywhere else (the engine in an unshared browser session, say) they are accepted and say nothing back: `Engine::handle` returns no replies for them.
 
 The shapes they use live in `common.ts` and `common.rs`. `Slide {path, index}` is a deck and the slide's position in it. `StageRef {docPath, blockHash}` names a block opened large, or a whole-file canvas, by its document and content hash. `PointerAt {docPath, blockHash, x, y}` is a position in that block's own content coordinates, so it lands on the same part of the picture at any zoom. `Stroke` is the annotations store's own shape: points in content coordinates, a colour (`red`, `green`, `blue`), a width, `sticky`, and `createdAt`. Each message without its value means none: `slide {}` when the host leaves the deck, `pointer {}` when a pointer leaves the canvas.
 
-Server-side, `presence` lists the host and every viewer as a `Peer {id, name, color, path?}`, where `path` is the document that peer last reported; `hostPath` is the host's; `you` is the receiving page's own peer id (`host` in the host's own tab), so no one is shown their own avatar; and `slide` and `stage` are the host's, when it has them. `pointer {peer, pointer?}` says whose pointer moved; `ink`, `inkUndo` and `inkClear` are always the host's.
+Server-side, `presence` lists the host and every viewer as a `Peer {id, name, color, path?}`, where `path` is the document that peer last reported; `hostPath` is the host's; `you` is the receiving page's own peer id (`host` in the host's own tab), so no one is shown their own avatar; and `slide` and `stage` are the host's, when it has them. `pointer {peer, pointer?}` says whose pointer moved, and `ink`, `inking`, `inkUndo` and `inkClear` carry a `peer` the same way (`host` for the host's). An `inking` frame's `points` are only those added since the sender's last frame for that stroke id.
 
 ### Naming the schemas
 
-Four server messages share their `type` literal with a client message: `pointer`, `ink`, `inkUndo` and `inkClear`. The zod constants keep them apart by direction, `PointerMessage` for the client's and `PointerFromMessage` for the server's (and likewise `InkFromMessage`, `InkUndoFromMessage`, `InkClearFromMessage`), and the schema export follows: `pointer.json` and `pointerFrom.json`, `ink.json` and `inkFrom.json`, and so on, with fixtures of the same names in `crates/leaf-protocol/tests/fixtures/`. In Rust no suffix is needed, since `ClientMessage::Pointer` and `ServerMessage::Pointer` already live in different enums. The `type` on the wire is the same both ways; which union a message belongs to is given by which way it travels.
+Five server messages share their `type` literal with a client message: `pointer`, `ink`, `inking`, `inkUndo` and `inkClear`. The zod constants keep them apart by direction, `PointerMessage` for the client's and `PointerFromMessage` for the server's (and likewise `InkFromMessage`, `InkingFromMessage`, `InkUndoFromMessage`, `InkClearFromMessage`), and the schema export follows: `pointer.json` and `pointerFrom.json`, `ink.json` and `inkFrom.json`, and so on, with fixtures of the same names in `crates/leaf-protocol/tests/fixtures/`. In Rust no suffix is needed, since `ClientMessage::Pointer` and `ServerMessage::Pointer` already live in different enums. The `type` on the wire is the same both ways; which union a message belongs to is given by which way it travels.
 
 `FileKind` is an open string rather than an enum, so viewers can add kinds of their own; `FILE_KINDS` lists the built-in ones.
 
