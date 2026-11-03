@@ -31,14 +31,14 @@ Large file bytes do not travel as messages when they don't have to. A `file` mes
 
 Client messages (`packages/protocol/src/client.ts`, `ClientMessage` in `client.rs`):
 
-| Family    | Messages                                                                                                                                                                   |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Handshake | `hello {protocol, name?}`                                                                                                                                                  |
-| Reading   | `list {path?}`, `read {path}`, `subscribe {path}`, `unsubscribe {path}`                                                                                                    |
-| Searching | `search {q, limit?}` (names), `searchText {q, limit?}` (lines of text)                                                                                                     |
-| Git       | `blame {path}`                                                                                                                                                             |
-| Settings  | `preferences {preferences}`: a patch of reader settings for the server to keep                                                                                             |
-| Presence  | `at {path?}`, `slide {slide?}`, `stage {stage?}`, `pointer {pointer?}`, `ink {stroke}`, `inking {stroke}`, `inkUndo {docPath, blockHash}`, `inkClear {docPath, blockHash}` |
+| Family    | Messages                                                                                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Handshake | `hello {protocol, name?}`                                                                                                                                                             |
+| Reading   | `list {path?}`, `read {path}`, `subscribe {path}`, `unsubscribe {path}`                                                                                                               |
+| Searching | `search {q, limit?}` (names), `searchText {q, limit?}` (lines of text)                                                                                                                |
+| Git       | `blame {path}`                                                                                                                                                                        |
+| Settings  | `preferences {preferences}`: a patch of reader settings for the server to keep                                                                                                        |
+| Presence  | `at {path?}`, `slide {slide?}`, `stage {stage?}`, `pointer {pointer?}`, `ink {stroke}`, `inking {stroke}`, `inkUndo {docPath, blockHash, strokeId?}`, `inkClear {docPath, blockHash}` |
 
 Server messages (`server.ts`, `ServerMessage` in `server.rs`):
 

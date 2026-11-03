@@ -62,7 +62,7 @@ When the relay's `shared` lists the `presence` capability (checked at start and 
 
 - `set_slide` and `set_stage`: the deck slide and the canvas the host has open, or none. The link remembers both and sends them again after a reconnect.
 - `pointer`: where the host's pointer is on its open canvas. Pointers are coalesced, latest wins: the handle holds one pending value in a `watch` channel, and the link sends whatever is newest when the socket is free, so a pointer waiting behind a large file never queues up a backlog. Whatever was pending while the link was away is discarded on reconnect, since a pointer goes stale.
-- `ink`, `inking`, `ink_undo`, `ink_clear`: a finished stroke, the points added to one still being drawn, or taking back the last or all of the host's strokes on one block. Ink sent while the link is away is not kept.
+- `ink`, `inking`, `ink_undo`, `ink_clear`: a finished stroke, the points added to one still being drawn, or taking back one (by `strokeId`, or the latest) or all of the host's strokes on one block. Ink sent while the link is away is not kept.
 
 These come from the host's own tab. Its reader sends `slide`, `stage`, `pointer`, `ink`, `inking`, `inkUndo` and `inkClear` as ordinary client messages through `leaf_send`; `tabbed_share::host_bound` picks them out before they reach the engine, and `from_host_tab` hands them to the tab's `ShareHandle`. A tab that is not shared drops them, except that the app remembers its slide and canvas in `AppState::presentation` (a `Presentation`, forgotten when the tab closes), so a share that starts later announces them at once.
 
