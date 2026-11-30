@@ -61,8 +61,8 @@ describe('a reader inside a tab', () => {
     render(<Reader source={dir().source} />);
     await screen.findByRole('heading', { name: 'Title', level: 1 });
     act(() => void runCommand('openPalette'));
-    expect(screen.getByRole('combobox')).toBeTruthy();
-    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' });
+    // The palette is a chunk of its own, fetched when first needed.
+    fireEvent.keyDown(await screen.findByRole('combobox'), { key: 'Escape' });
     expect(screen.queryByRole('combobox')).toBeNull();
   });
 });

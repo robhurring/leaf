@@ -23,7 +23,7 @@ import { applyTheme, followOtherTabs, useUi, type Appearance, type Theme } from 
 import { DocumentView } from './DocumentView.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
 import { Outline } from './Outline.js';
-import { GoTo, type GoToMode, type GoToTab } from './GoTo.js';
+import type { GoToMode, GoToTab } from './GoTo.js';
 import { Resizer } from './Resizer.js';
 import { FindBar } from './FindBar.js';
 import { usePresence, type Presence } from '../usePresence.js';
@@ -41,6 +41,10 @@ import { Check, Code, Copy, File, Slides, X } from '../icons/index.js';
 import { SourceView } from './SourceView.js';
 
 // Opened rarely, so it loads when first asked for, not with the page.
+// The palette opens on a key, so it stays out of what the page loads first; it is fetched once
+// the page is idle, so the first ⌘K finds it there and loses no keystrokes.
+const loadGoTo = () => import('./GoTo.js').then((m) => ({ default: m.GoTo }));
+const GoTo = lazy(loadGoTo);
 const Settings = lazy(() => import('./Settings.js').then((m) => ({ default: m.Settings })));
 const ShareBanner = lazy(() => import('../share/ShareBanner.js'));
 const SpeakerView = lazy(() => import('../viewers/deck/SpeakerView.js'));
@@ -121,6 +125,13 @@ export function Reader(props: ReaderProps) {
   const appearance = props.appearance ?? ui.appearance;
   const resolved = useResolvedAppearance(appearance);
   // Assets: the server's /raw URLs when it has them, else bytes over the socket.
+  // Once the page has settled, fetch the palette so it is there before it is asked for.
+  useEffect(() => {
+    const idle = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 1500));
+    const cancel = window.cancelIdleCallback ?? window.clearTimeout;
+    const id = idle(() => void loadGoTo().catch(() => undefined));
+    return () => cancel(id);
+  }, []);
   const assetUrls = useAssets((s) => s.urls);
   const rawUrls = docs.capabilities?.rawUrls === true;
   const rawBase = docs.capabilities?.rawBase;
@@ -464,27 +475,29 @@ export function Reader(props: ReaderProps) {
     );
 
   const gotoBox = !ended && goto && (
-    <GoTo
-      mode={goto}
-      headings={docs.headings}
-      files={treeAvailable ? allKnownFiles(docs.tree, docs.matches) : []}
-      numbering={numbering}
-      docRoot={findRoot}
-      onSearch={searchFiles}
-      hits={docs.textHits}
-      currentPath={docs.path}
-      onSearchText={searchText}
-      onOpenAt={(p, q) => {
-        navigate(p);
-        runCommand('openFind', { q });
-      }}
-      onJump={jump}
-      onOpen={(p) => navigate(p)}
-      onFind={(q, index) => runCommand('openFind', { q, index })}
-      onClose={() => setGoto(null)}
-      tabs={tabbed ? otherTabs : undefined}
-      onTab={selectTab}
-    />
+    <Suspense fallback={null}>
+      <GoTo
+        mode={goto}
+        headings={docs.headings}
+        files={treeAvailable ? allKnownFiles(docs.tree, docs.matches) : []}
+        numbering={numbering}
+        docRoot={findRoot}
+        onSearch={searchFiles}
+        hits={docs.textHits}
+        currentPath={docs.path}
+        onSearchText={searchText}
+        onOpenAt={(p, q) => {
+          navigate(p);
+          runCommand('openFind', { q });
+        }}
+        onJump={jump}
+        onOpen={(p) => navigate(p)}
+        onFind={(q, index) => runCommand('openFind', { q, index })}
+        onClose={() => setGoto(null)}
+        tabs={tabbed ? otherTabs : undefined}
+        onTab={selectTab}
+      />
+    </Suspense>
   );
 
   const shareBanner = (end: boolean) =>
