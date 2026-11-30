@@ -120,6 +120,8 @@
   display: none;
 }
 /* Near the left and right borders a click steps back or on: the cursor is the deck's arrow. */
+.leaf-stage-viewport[data-steps-dir='back'],
+.leaf-stage-viewport[data-steps-dir='back'] *,
 .leaf-steps-stage[data-dir='back'],
 .leaf-steps-stage[data-dir='back'] * {
   cursor:
@@ -127,6 +129,8 @@
       14 14,
     w-resize !important;
 }
+.leaf-stage-viewport[data-steps-dir='next'],
+.leaf-stage-viewport[data-steps-dir='next'] *,
 .leaf-steps-stage[data-dir='next'],
 .leaf-steps-stage[data-dir='next'] * {
   cursor:

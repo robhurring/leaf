@@ -115,6 +115,9 @@ export default function StepsView({ content, appearance, docPath }: ViewerProps)
   const [found, setFound] = useState<Found | null>(null);
   const [at, setAt] = useState(1);
   const was = useRef(0);
+  const figure = useRef<HTMLElement>(null);
+  // The Stage's viewport, when the diagram is on one (a file of its own, the zoomed view).
+  const [view, setView] = useState<HTMLElement | null>(null);
   const note = useRef<HTMLDivElement>(null);
   // Where the caption sits: beside what this step lights, so the words follow the action.
   const [spot, setSpot] = useState<{ x: number; y: number; caret: number; side: Side } | null>(
@@ -141,6 +144,7 @@ export default function StepsView({ content, appearance, docPath }: ViewerProps)
   useEffect(() => {
     const svg = drawn.key === key ? art.current?.querySelector('svg') : null;
     setFound(svg ? find(svg) : null);
+    setView(art.current?.closest<HTMLElement>('.leaf-stage-viewport') ?? null);
   }, [drawn, key]);
 
   const steps: Plan | null = useMemo(
@@ -250,9 +254,9 @@ export default function StepsView({ content, appearance, docPath }: ViewerProps)
     [count],
   );
 
-  /** Which way a pointer near the left or right border of the picture would step, if any. */
-  const side = (clientX: number, stage: Element) => {
-    const r = stage.getBoundingClientRect();
+  /** Which way a pointer near the left or right border of `area` would step, if any. */
+  const side = (clientX: number, area: Element) => {
+    const r = area.getBoundingClientRect();
     const zone = Math.max(44, Math.min(110, r.width * 0.16));
     const x = clientX - r.left;
     return x < zone && step > 1 ? 'back' : x > r.width - zone && step < count ? 'next' : null;
@@ -260,24 +264,29 @@ export default function StepsView({ content, appearance, docPath }: ViewerProps)
   // A press and release in one place is a tap. Taps are read from the press, not from
   // `click`: on the Stage the viewport captures the pointer to pan, and the click that
   // follows lands on the viewport, never on a button or a box in here.
-  const tap = (down: React.PointerEvent<HTMLElement>) => {
+  const tap = (down: {
+    button: number;
+    target: EventTarget | null;
+    clientX: number;
+    clientY: number;
+  }) => {
     if (down.button !== 0) return;
     const target = down.target as Element;
-    // On the Stage with the pencil out, a press is ink.
-    const view = target.closest('.leaf-stage-viewport');
+    // On the Stage with the pencil or a shape out, a press is ink.
     if (view && !view.classList.contains('leaf-stage-tool-hand')) return;
     const [x, y] = [down.clientX, down.clientY];
-    // The Stage stops a press from focusing anything; take it, so the arrow keys work there.
-    down.currentTarget.focus({ preventScroll: true });
+    // The Stage stops a press from focusing anything; take it, so the arrow keys work.
+    figure.current?.focus({ preventScroll: true });
     const up = (e: PointerEvent) => {
       window.removeEventListener('pointerup', up, true);
       window.removeEventListener('pointercancel', up, true);
       if (e.type !== 'pointerup' || Math.hypot(e.clientX - x, e.clientY - y) > 4) return;
       const button = target.closest<HTMLButtonElement>('button[data-go]');
       if (button) return button.disabled ? undefined : go(step + Number(button.dataset.go));
-      const stage = target.closest('.leaf-steps-stage');
-      if (!stage) return;
-      const to = side(x, stage);
+      // The borders that step are the picture's in a document, the whole view's on the Stage.
+      const area = view ?? target.closest('.leaf-steps-stage');
+      if (!area) return;
+      const to = side(x, area);
       if (to) return go(step + (to === 'next' ? 1 : -1));
       // A piece goes to the step that brings it.
       const piece = target.closest<SVGElement>('[data-step-first]');
@@ -287,6 +296,55 @@ export default function StepsView({ content, appearance, docPath }: ViewerProps)
     window.addEventListener('pointerup', up, true);
     window.addEventListener('pointercancel', up, true);
   };
+  const stepKey = (e: {
+    key: string;
+    metaKey: boolean;
+    ctrlKey: boolean;
+    altKey: boolean;
+    shiftKey: boolean;
+    preventDefault(): void;
+    stopPropagation(): void;
+  }) => {
+    // Left and right step; up and down are left alone, to scroll the page.
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    go(step + (e.key === 'ArrowRight' ? 1 : -1));
+  };
+  // The latest of both, for listeners that outlive a render.
+  const handlers = useRef({ tap, side, stepKey });
+  handlers.current = { tap, side, stepKey };
+
+  // On the Stage (a file of its own, or the zoomed view) the diagram is the whole page:
+  // the arrow keys step it without a click first, and the borders that step are the
+  // view's own, wherever the picture has been panned or zoomed to.
+  useEffect(() => {
+    if (!view) return;
+    const typing = (t: EventTarget | null) =>
+      t instanceof HTMLElement &&
+      (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    const onKey = (e: KeyboardEvent) => !typing(e.target) && handlers.current.stepKey(e);
+    const onDown = (e: PointerEvent) => handlers.current.tap(e);
+    const onMove = (e: PointerEvent) => {
+      const hand = view.classList.contains('leaf-stage-tool-hand');
+      const to = hand && e.buttons === 0 ? handlers.current.side(e.clientX, view) : null;
+      if (to) view.dataset.stepsDir = to;
+      else delete view.dataset.stepsDir;
+    };
+    const onLeave = () => delete view.dataset.stepsDir;
+    window.addEventListener('keydown', onKey);
+    view.addEventListener('pointerdown', onDown);
+    view.addEventListener('pointermove', onMove);
+    view.addEventListener('pointerleave', onLeave);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      view.removeEventListener('pointerdown', onDown);
+      view.removeEventListener('pointermove', onMove);
+      view.removeEventListener('pointerleave', onLeave);
+      delete view.dataset.stepsDir;
+    };
+  }, [view]);
 
   // A file's text can arrive after the view: nothing to show yet is not an error, and the
   // Stage waits for a picture that is still busy before it sizes itself.
@@ -298,24 +356,19 @@ export default function StepsView({ content, appearance, docPath }: ViewerProps)
 
   return (
     <figure
+      ref={figure}
       className="leaf-steps"
       tabIndex={0}
       aria-label={`Diagram, step ${step} of ${count}`}
-      // Left and right step; up and down are left alone, to scroll the page.
-      onPointerDown={tap}
-      onKeyDown={(e) => {
-        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-        if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-        e.preventDefault();
-        e.stopPropagation();
-        go(step + (e.key === 'ArrowRight' ? 1 : -1));
-      }}
+      // On the Stage the view listens for both, over the whole of it.
+      onPointerDown={view ? undefined : tap}
+      onKeyDown={view ? undefined : stepKey}
     >
       <div
         className="leaf-steps-stage"
         data-dir={dir ?? undefined}
-        onPointerMove={(e) => setDir(side(e.clientX, e.currentTarget))}
-        onPointerLeave={() => setDir(null)}
+        onPointerMove={view ? undefined : (e) => setDir(side(e.clientX, e.currentTarget))}
+        onPointerLeave={view ? undefined : () => setDir(null)}
       >
         <div
           ref={note}
