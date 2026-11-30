@@ -3506,9 +3506,10 @@ html[data-resizing] .leaf-blame-resizer::after {
   background: var(--leaf-doc-bg);
 }
 .leaf-draw-block .leaf-toolbox {
-  /* A sheet in a document keeps its tools under the drawing. */
-  top: auto;
-  bottom: 10px;
+  /* A sheet in a document has no title bar over its tools, and sits in the page: under
+     the zoomed view when one is open, never showing through it. */
+  top: 10px;
+  z-index: 2;
   max-width: calc(100% - 16px);
   overflow-x: auto;
 }
