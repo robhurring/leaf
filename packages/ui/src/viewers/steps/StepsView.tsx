@@ -177,10 +177,11 @@ export default function StepsView({ content, appearance }: ViewerProps) {
     const inTheWay: Box[] = [];
     for (const [piece, els] of found.els) {
       const state = stateAt(steps, piece, step);
-      if (state === 'ahead' || found.groups.includes(piece)) continue;
+      if (found.groups.includes(piece)) continue;
       // An arrow's box is mostly empty space, so covering it costs little; covering what
-      // this step is about costs most.
-      const weight = (found.lines.has(piece) ? 0.15 : 1) * (state === 'now' ? 3 : 1);
+      // this step is about costs most, and what is still to come least.
+      const weight =
+        (found.lines.has(piece) ? 0.15 : 1) * (state === 'now' ? 3 : state === 'ahead' ? 0.5 : 1);
       for (const el of els) {
         const r = el.getBoundingClientRect();
         const b = {
@@ -246,14 +247,47 @@ export default function StepsView({ content, appearance }: ViewerProps) {
     [count],
   );
 
-  /** Which way a pointer near the left or right border would step, if any. */
-  const side = (e: { clientX: number; currentTarget: Element }) => {
-    const r = e.currentTarget.getBoundingClientRect();
+  /** Which way a pointer near the left or right border of the picture would step, if any. */
+  const side = (clientX: number, stage: Element) => {
+    const r = stage.getBoundingClientRect();
     const zone = Math.max(44, Math.min(110, r.width * 0.16));
-    const x = e.clientX - r.left;
+    const x = clientX - r.left;
     return x < zone && step > 1 ? 'back' : x > r.width - zone && step < count ? 'next' : null;
   };
+  // A press and release in one place is a tap. Taps are read from the press, not from
+  // `click`: on the Stage the viewport captures the pointer to pan, and the click that
+  // follows lands on the viewport, never on a button or a box in here.
+  const tap = (down: React.PointerEvent<HTMLElement>) => {
+    if (down.button !== 0) return;
+    const target = down.target as Element;
+    // On the Stage with the pencil out, a press is ink.
+    const view = target.closest('.leaf-stage-viewport');
+    if (view && !view.classList.contains('leaf-stage-tool-hand')) return;
+    const [x, y] = [down.clientX, down.clientY];
+    // The Stage stops a press from focusing anything; take it, so the arrow keys work there.
+    down.currentTarget.focus({ preventScroll: true });
+    const up = (e: PointerEvent) => {
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      if (e.type !== 'pointerup' || Math.hypot(e.clientX - x, e.clientY - y) > 4) return;
+      const button = target.closest<HTMLButtonElement>('button[data-go]');
+      if (button) return button.disabled ? undefined : go(step + Number(button.dataset.go));
+      const stage = target.closest('.leaf-steps-stage');
+      if (!stage) return;
+      const to = side(x, stage);
+      if (to) return go(step + (to === 'next' ? 1 : -1));
+      // A piece goes to the step that brings it.
+      const piece = target.closest<SVGElement>('[data-step-first]');
+      const first = Number(piece?.dataset.stepFirst ?? 0);
+      if (first > 0) go(first);
+    };
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+  };
 
+  // A file's text can arrive after the view: nothing to show yet is not an error, and the
+  // Stage waits for a picture that is still busy before it sizes itself.
+  if (!code.trim()) return <div className="leaf-diagram leaf-diagram-pending" aria-busy="true" />;
   if ('error' in spec) return <DiagramError kind="diagram" message={spec.error} />;
   if (drawn.key !== key)
     return <div className="leaf-diagram leaf-diagram-pending" aria-busy="true" />;
@@ -265,6 +299,7 @@ export default function StepsView({ content, appearance }: ViewerProps) {
       tabIndex={0}
       aria-label={`Diagram, step ${step} of ${count}`}
       // Left and right step; up and down are left alone, to scroll the page.
+      onPointerDown={tap}
       onKeyDown={(e) => {
         if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
         if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
@@ -276,16 +311,8 @@ export default function StepsView({ content, appearance }: ViewerProps) {
       <div
         className="leaf-steps-stage"
         data-dir={dir ?? undefined}
-        onPointerMove={(e) => setDir(side(e))}
+        onPointerMove={(e) => setDir(side(e.clientX, e.currentTarget))}
         onPointerLeave={() => setDir(null)}
-        // A click near a border steps; a click on a piece goes to the step that brings it.
-        onClick={(e) => {
-          const to = side(e);
-          if (to) return go(step + (to === 'next' ? 1 : -1));
-          const piece = (e.target as Element).closest<SVGElement>('[data-step-first]');
-          const first = Number(piece?.dataset.stepFirst ?? 0);
-          if (first > 0) go(first);
-        }}
       >
         <p
           ref={note}
@@ -316,8 +343,9 @@ export default function StepsView({ content, appearance }: ViewerProps) {
           <button
             type="button"
             aria-label="Previous step"
+            data-go={-1}
             disabled={step <= 1}
-            onClick={() => go(step - 1)}
+            onClick={(e) => e.detail === 0 && go(step - 1)}
           >
             <span className="leaf-steps-back">
               <Chevron size={14} />
@@ -329,8 +357,9 @@ export default function StepsView({ content, appearance }: ViewerProps) {
           <button
             type="button"
             aria-label="Next step"
+            data-go={1}
             disabled={step >= count}
-            onClick={() => go(step + 1)}
+            onClick={(e) => e.detail === 0 && go(step + 1)}
           >
             <Chevron size={14} />
           </button>
