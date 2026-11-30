@@ -2,7 +2,7 @@
 // it names and keeps what came before; arrows flow as they arrive. Mermaid draws the
 // picture; this finds its boxes and arrows by the names the author wrote and sets each
 // one's state from the step number.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ViewerProps } from '../types.js';
 import { DiagramError } from '../diagramError.js';
 import { useAppearance } from '../appearance.js';
@@ -11,6 +11,8 @@ import { renderMermaid } from '../mermaid/index.js';
 import { Chevron } from '../../icons/index.js';
 import { edgeKey, parseSpec, plan, stateAt, type Pieces, type Plan } from './model.js';
 import './steps.css';
+
+type Side = 'below' | 'above' | 'right' | 'left';
 
 type Found = Pieces & {
   /** Every element that belongs to a piece, by the piece's key. */
@@ -112,6 +114,13 @@ export default function StepsView({ content, appearance }: ViewerProps) {
   const [found, setFound] = useState<Found | null>(null);
   const [at, setAt] = useState(1);
   const was = useRef(0);
+  const note = useRef<HTMLParagraphElement>(null);
+  // Where the caption sits: beside what this step lights, so the words follow the action.
+  const [spot, setSpot] = useState<{ x: number; y: number; caret: number; side: Side } | null>(
+    null,
+  );
+  // Near the left or right border a click steps back or on, and the cursor says so.
+  const [dir, setDir] = useState<'back' | 'next' | null>(null);
 
   useEffect(() => {
     if (!source) return;
@@ -155,10 +164,95 @@ export default function StepsView({ content, appearance }: ViewerProps) {
     was.current = step;
   }, [found, steps, step]);
 
+  // The caption goes under what is lit (over it when there is no room), kept inside the block.
+  const place = useCallback(() => {
+    const stage = art.current?.parentElement;
+    const box = note.current;
+    if (!stage || !box || !found || !steps) return;
+    const frame = stage.getBoundingClientRect();
+    // A zoomed frame scales the rects it reports; positions inside it are unscaled.
+    const scale = frame.width / stage.offsetWidth || 1;
+    type Box = { l: number; t: number; r: number; b: number; weight: number };
+    const lit: Box[] = [];
+    const inTheWay: Box[] = [];
+    for (const [piece, els] of found.els) {
+      const state = stateAt(steps, piece, step);
+      if (state === 'ahead' || found.groups.includes(piece)) continue;
+      // An arrow's box is mostly empty space, so covering it costs little; covering what
+      // this step is about costs most.
+      const weight = (found.lines.has(piece) ? 0.15 : 1) * (state === 'now' ? 3 : 1);
+      for (const el of els) {
+        const r = el.getBoundingClientRect();
+        const b = {
+          l: (r.left - frame.left) / scale,
+          t: (r.top - frame.top) / scale,
+          r: (r.right - frame.left) / scale,
+          b: (r.bottom - frame.top) / scale,
+          weight,
+        };
+        inTheWay.push(b);
+        if (state === 'now') lit.push(b);
+      }
+    }
+    if (!lit.length) return setSpot(null);
+    const left = Math.min(...lit.map((b) => b.l));
+    const right = Math.max(...lit.map((b) => b.r));
+    const top = Math.min(...lit.map((b) => b.t));
+    const bottom = Math.max(...lit.map((b) => b.b));
+    const [w, h] = [box.offsetWidth, box.offsetHeight];
+    const [W, H] = [stage.offsetWidth, stage.offsetHeight];
+    const [midX, midY] = [(left + right) / 2, (top + bottom) / 2];
+    const clamp = (v: number, most: number) => Math.max(0, Math.min(v, Math.max(0, most)));
+    // Under, over, or to either side of what is lit: whichever covers the least of the
+    // picture, and under when it is all the same.
+    const sides = [
+      { side: 'below', x: midX - w / 2, y: bottom + 12 },
+      { side: 'above', x: midX - w / 2, y: top - 12 - h },
+      { side: 'right', x: right + 14, y: midY - h / 2 },
+      { side: 'left', x: left - 14 - w, y: midY - h / 2 },
+    ] as const;
+    let best: { side: Side; x: number; y: number; cost: number } | null = null;
+    for (const c of sides) {
+      const [x, y] = [clamp(c.x, W - w), clamp(c.y, H - h)];
+      // Pushed back inside the block, it no longer sits where it meant to.
+      let cost = (Math.abs(x - c.x) + Math.abs(y - c.y)) * 40;
+      for (const b of inTheWay) {
+        const over =
+          Math.max(0, Math.min(x + w, b.r) - Math.max(x, b.l)) *
+          Math.max(0, Math.min(y + h, b.b) - Math.max(y, b.t));
+        cost += over * b.weight;
+      }
+      if (!best || cost < best.cost - 1) best = { side: c.side, x, y, cost };
+    }
+    if (!best) return;
+    setSpot({
+      x: best.x,
+      y: best.y,
+      caret: Math.max(14, Math.min(midX - best.x, w - 14)),
+      side: best.side,
+    });
+  }, [found, steps, step]);
+  useLayoutEffect(place, [place]);
+  useEffect(() => {
+    const stage = art.current?.parentElement;
+    if (!stage || typeof ResizeObserver === 'undefined') return;
+    const seen = new ResizeObserver(place);
+    seen.observe(stage);
+    return () => seen.disconnect();
+  }, [place]);
+
   const go = useCallback(
     (to: number) => setAt(Math.min(Math.max(to, 1), Math.max(count, 1))),
     [count],
   );
+
+  /** Which way a pointer near the left or right border would step, if any. */
+  const side = (e: { clientX: number; currentTarget: Element }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const zone = Math.max(44, Math.min(110, r.width * 0.16));
+    const x = e.clientX - r.left;
+    return x < zone && step > 1 ? 'back' : x > r.width - zone && step < count ? 'next' : null;
+  };
 
   if ('error' in spec) return <DiagramError kind="diagram" message={spec.error} />;
   if (drawn.key !== key)
@@ -170,38 +264,54 @@ export default function StepsView({ content, appearance }: ViewerProps) {
       className="leaf-steps"
       tabIndex={0}
       aria-label={`Diagram, step ${step} of ${count}`}
+      // Left and right step; up and down are left alone, to scroll the page.
       onKeyDown={(e) => {
-        const to =
-          e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' '
-            ? step + 1
-            : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
-              ? step - 1
-              : e.key === 'Home'
-                ? 1
-                : e.key === 'End'
-                  ? count
-                  : null;
-        if (to === null) return;
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
         e.preventDefault();
         e.stopPropagation();
-        go(to);
+        go(step + (e.key === 'ArrowRight' ? 1 : -1));
       }}
     >
       <div
-        ref={art}
-        className="leaf-diagram leaf-mermaid leaf-steps-art"
-        // A click on a piece goes to the step that brings it.
+        className="leaf-steps-stage"
+        data-dir={dir ?? undefined}
+        onPointerMove={(e) => setDir(side(e))}
+        onPointerLeave={() => setDir(null)}
+        // A click near a border steps; a click on a piece goes to the step that brings it.
         onClick={(e) => {
+          const to = side(e);
+          if (to) return go(step + (to === 'next' ? 1 : -1));
           const piece = (e.target as Element).closest<SVGElement>('[data-step-first]');
           const first = Number(piece?.dataset.stepFirst ?? 0);
           if (first > 0) go(first);
         }}
-        dangerouslySetInnerHTML={{ __html: drawn.svg ?? '' }}
-      />
-      <figcaption className="leaf-steps-bar">
-        <p className="leaf-steps-caption" aria-live="polite">
+      >
+        <p
+          ref={note}
+          className="leaf-steps-note"
+          aria-live="polite"
+          data-placed={spot ? '' : undefined}
+          data-side={spot?.side}
+          style={
+            spot
+              ? ({
+                  transform: `translate(${spot.x}px, ${spot.y}px)`,
+                  '--leaf-steps-caret': `${spot.caret}px`,
+                } as React.CSSProperties)
+              : undefined
+          }
+        >
+          <span className="leaf-steps-n">{step}</span>
           {steps?.steps[step - 1]?.caption}
         </p>
+        <div
+          ref={art}
+          className="leaf-diagram leaf-mermaid leaf-steps-art"
+          dangerouslySetInnerHTML={{ __html: drawn.svg ?? '' }}
+        />
+      </div>
+      <figcaption className="leaf-steps-bar">
         <div className="leaf-steps-nav">
           <button
             type="button"

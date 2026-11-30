@@ -1,0 +1,13 @@
+mermaid: |
+  flowchart LR
+    doc[A markdown file] -->|leaf open| core[The core]
+    core -->|reads and watches| disk[(Your disk)]
+    core -->|messages| ui[The reader]
+    ui -->|a block's language| viewer[A viewer]
+    viewer -->|draws| page[The page]
+steps:
+  - It starts with a file you open.: [doc]
+  - The core reads it, and watches the folder for changes.: [core, disk]
+  - What it finds goes to the reader as messages.: [ui]
+  - Each fenced block is handed to the viewer that claims its language.: [viewer]
+  - And the viewer draws it into the page, in place.: [page]
