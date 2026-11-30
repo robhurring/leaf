@@ -50,7 +50,7 @@ export function parseSpec(code: string): Spec | { error: string } {
   }
   const o = (raw ?? {}) as Record<string, unknown>;
   if (typeof o.mermaid !== 'string' || !o.mermaid.trim())
-    return { error: 'A diagram block needs mermaid: the diagram to step through.' };
+    return { error: 'An imermaid block needs mermaid: the diagram to step through.' };
   const steps = (Array.isArray(o.steps) ? o.steps : []).map(step);
   if (steps.some((s) => !s))
     return { error: 'Each step is a caption and what it shows: `- The caption.: [a, b]`.' };

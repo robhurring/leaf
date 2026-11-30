@@ -153,13 +153,13 @@ flowchart LR
 
 ## Interactive Mermaid
 
-A ` ```diagram ` block is a Mermaid diagram with a list of steps beside it: each step is a caption and the pieces that arrive with it. Click near a diagram's left or right border to step back or on, or use the arrows under it; once you have clicked it, the left and right arrow keys step too. Clicking a box goes to the step that brings it. (A spike.)
+A ` ```imermaid ` block is a Mermaid diagram with a list of steps beside it: each step is a caption and the pieces that arrive with it. Click near a diagram's left or right border to step back or on, or use the arrows under it; once you have clicked it, the left and right arrow keys step too. Clicking a box goes to the step that brings it. (A spike.)
 
 ### One, two, three
 
 The smallest one: three boxes, three steps. An arrow arrives on its own once both of its ends are showing.
 
-```diagram
+```imermaid
 mermaid: |
   flowchart LR
     app[iOS app] -->|POST /session| server[Public server]
@@ -174,7 +174,7 @@ steps:
 
 A step can bring several pieces, name an arrow to give it a step of its own, light a group, and come back to a piece it showed before.
 
-```diagram
+```imermaid
 mermaid: |
   flowchart TD
     app[iOS app]
@@ -211,7 +211,7 @@ steps:
 
 With no steps written, the arrows are the steps, in the order they were written, and each one's label is its caption. That suits a sequence diagram, which is already in order.
 
-```diagram
+```imermaid
 mermaid: |
   sequenceDiagram
     participant A as App
@@ -228,7 +228,7 @@ mermaid: |
 
 A name the diagram does not have is said under it, not lost.
 
-```diagram
+```imermaid
 mermaid: |
   flowchart LR
     a[Draft] --> b[Review] --> c[Ship]
@@ -342,4 +342,4 @@ A scratch pad for this page.
 
 ## Standalone files
 
-The same viewers open files on their own: [flow.mmd](./diagrams/flow.mmd), [sequence.puml](./diagrams/sequence.puml), and [sketch.excalidraw](./diagrams/sketch.excalidraw), each ready to pan, zoom, and draw on. [interactive.diagram](./diagrams/interactive.diagram) is a stepped diagram as a file. [whiteboard.draw](./diagrams/whiteboard.draw) is a sheet that fills the window, with its tools in the file toolbar. Every diagram's tools end with **Copy as image** and **Download SVG**, and both include what you drew on it.
+The same viewers open files on their own: [flow.mmd](./diagrams/flow.mmd), [sequence.puml](./diagrams/sequence.puml), and [sketch.excalidraw](./diagrams/sketch.excalidraw), each ready to pan, zoom, and draw on. [interactive.immd](./diagrams/interactive.immd) is a stepped diagram as a file. [whiteboard.draw](./diagrams/whiteboard.draw) is a sheet that fills the window, with its tools in the file toolbar. Every diagram's tools end with **Copy as image** and **Download SVG**, and both include what you drew on it.

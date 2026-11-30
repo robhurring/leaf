@@ -1,4 +1,4 @@
-// SPIKE. Stepped diagrams: ```diagram blocks and .diagram files, a Mermaid diagram and the steps to walk it
+// SPIKE. Stepped diagrams: ```imermaid blocks and .immd files (interactive Mermaid), a Mermaid diagram and the steps to walk it
 // through. Only this stub loads with leaf; the view (and the YAML parser) arrive the first
 // time one appears, and Mermaid after that.
 import { lazy, Suspense } from 'react';
@@ -16,7 +16,7 @@ const View = (p: ViewerProps) => (
 
 export const steps: Viewer = {
   id: 'steps',
-  matches: { ext: ['.diagram'], lang: ['diagram'] },
+  matches: { ext: ['.immd'], lang: ['imermaid'] },
   Inline: View,
   Rich: View,
   stage: { pan: true, zoom: true, draw: true },

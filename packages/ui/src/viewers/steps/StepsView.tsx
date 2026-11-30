@@ -288,7 +288,7 @@ export default function StepsView({ content, appearance }: ViewerProps) {
   // A file's text can arrive after the view: nothing to show yet is not an error, and the
   // Stage waits for a picture that is still busy before it sizes itself.
   if (!code.trim()) return <div className="leaf-diagram leaf-diagram-pending" aria-busy="true" />;
-  if ('error' in spec) return <DiagramError kind="diagram" message={spec.error} />;
+  if ('error' in spec) return <DiagramError kind="imermaid" message={spec.error} />;
   if (drawn.key !== key)
     return <div className="leaf-diagram leaf-diagram-pending" aria-busy="true" />;
   if (drawn.error) return <DiagramError kind="mermaid" message={drawn.error} />;
