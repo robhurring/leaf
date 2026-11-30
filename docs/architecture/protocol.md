@@ -82,7 +82,7 @@ The first message on a session must be `hello`. The engine (`crates/leaf-core/sr
 
 ## Keeping zod, the schema, and serde in step
 
-The zod schemas are the source of truth. `npm run schema -w @leaf/protocol` runs `scripts/schema.ts`, which converts every message and the two unions to JSON Schema with `zod-to-json-schema` and writes them to `packages/protocol/schema/`. `bin/build` runs it on every build, because, in its words, the export is the contract other implementations are tested against.
+The zod schemas are the source of truth. `npm run schema -w @leaf/protocol` runs `scripts/schema.ts`, which converts every message and the two unions to JSON Schema with `zod-to-json-schema` and writes them to `packages/protocol/schema/`. `just build` runs it on every build, because, in the justfile's words, the export is the contract other implementations are tested against.
 
 On the Rust side, `crates/leaf-protocol/tests/schema.rs` takes one hand-written fixture per message from `tests/fixtures/` and checks three things: the fixture satisfies its own schema, it loads into the Rust type, and serialising it again gives exactly the fixture and satisfies the union. A field the Rust type drops, renames, or adds breaks the round trip; a field the zod schema doesn't allow fails validation. The serde attributes do the shaping: `#[serde(tag = "type", rename_all = "camelCase")]` on the enums, and `skip_serializing_if = "Option::is_none"` on optional fields so absent stays absent rather than becoming `null`.
 
@@ -108,4 +108,4 @@ A change that breaks old clients or servers (a removed or retyped field, a new r
 4. Write a fixture in `crates/leaf-protocol/tests/fixtures/<name>.json` and add the name to the list in `tests/schema.rs`. Add a parse test to `packages/protocol/test/messages.test.ts`.
 5. Handle it: in `Engine::handle` for a client message, and in the documents store (`packages/ui/src/store/documents.ts`) for a server message. If a shared viewer may send it, decide whether it belongs in the read-only list in `crates/leaf-app/src/sharing.rs`; anything not on that list is refused. A message the host's tab sends to its share rather than to the engine belongs in `tabbed_share::host_bound`, and one the relay should handle itself in `Relay::from_viewer`.
 
-`bin/test` then runs both test suites against the result (see [build-and-release.md](build-and-release.md)).
+`just test` then runs both test suites against the result (see [build-and-release.md](build-and-release.md)).

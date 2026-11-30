@@ -24,7 +24,7 @@ The browser route, `run_command`, logs to stderr because its stdout is its resul
 
 ## Links and the single instance
 
-A `leaf://open/<path>` link names an absolute path (or `~/…`, or `?path=`), optionally `?root=<folder>` to show the file inside that folder, `&browser`, and `#heading`; `launch::parse_deep_link` reads it into a `DeepLink`. The bundle's `Info.plist`, written by `bin/bundle`, registers the scheme (see [build-and-release.md](build-and-release.md)).
+A `leaf://open/<path>` link names an absolute path (or `~/…`, or `?path=`), optionally `?root=<folder>` to show the file inside that folder, `&browser`, and `#heading`; `launch::parse_deep_link` reads it into a `DeepLink`. The bundle's `Info.plist`, written by `scripts/bundle.sh` (`just bundle`), registers the scheme (see [build-and-release.md](build-and-release.md)).
 
 The running app takes later launches through `tauri_plugin_single_instance`, set up in `app::run`. A second launch's argv either carries a link, which goes to `open_link`, or names a target after `__app`, which `launch::target_from_argv` resolves. Two launches in the same moment would both become the app, so `run` first takes `launch::startup_lock`, an `flock` on `leaf-app-startup.lock` in the temp directory, held until the end of setup; the second waits, then finds the first and hands over. Links clicked while the app runs arrive as `RunEvent::Opened`. `open_link` brings forward a tab already covering the target, or opens one; a link asking for the browser goes to a fresh `leaf <link>` process.
 
@@ -86,11 +86,11 @@ Sharing hooks in at the same places: the Share button in the title row calls `le
 
 ## The raw-file path
 
-Images and media of any size do not travel inside messages. In the app, `src/raw.rs` answers the `leaf-raw://` scheme (`http://leaf-raw.localhost/` on Windows, whose WebView2 reaches custom schemes over http), which the engine is given as its `raw_base`. Each request is resolved through `Windows::locate` for the requesting tab, so a tab reads only inside what it opened; replies support byte ranges for media and sandbox types that could run script.
+Images and media of any size do not travel inside messages. In the app, `src/raw.rs` answers the `leaf-raw://` scheme (`http://leaf-raw.localhost/` on Windows, whose WebView2 reaches custom schemes over http), which the engine is given as its `raw_base`. Each request is resolved through `Windows::locate` for the requesting tab, so a tab reads only inside what it opened; replies support byte ranges for media and are sandboxed unless their type is inert (an image other than SVG, audio, video, PDF or plain text; `http::inert`).
 
 ## Serve mode
 
-`src/serve.rs` binds HTTP and WebSocket over one `Engine` from `build_engine`, which app tabs use too. A taken default port (4321) falls back to a free one; an explicit port must be free. `src/http.rs` serves `/healthz`, `/raw/<path>` streamed from disk, and the UI embedded at compile time with `rust-embed`, falling back to `index.html` so the router owns the URL. Every request's Host header must name this machine, a guard against DNS rebinding. `src/ws.rs` gives each WebSocket its own engine session and refuses foreign origins.
+`src/serve.rs` binds HTTP and WebSocket over one `Engine` from `build_engine`, which app tabs use too. A taken default port (4321) falls back to a free one; an explicit port must be free. `src/http.rs` serves `/healthz`, `/raw/<path>` streamed from disk and sandboxed by the same rule, and the UI embedded at compile time with `rust-embed`, falling back to `index.html` so the router owns the URL. Every request's Host header must name this machine, a guard against DNS rebinding. `src/ws.rs` gives each WebSocket its own engine session and refuses foreign origins.
 
 `src/idle.rs` ends a server nobody is looking at. `IdleGuard` has a startup grace while the browser is still opening (at least 120 s, from `main.rs`) and a short grace once the last client leaves, long enough for a reload to reconnect and short enough that a closed tab stops the process. `leaf open --browser` defaults to 10 s, `leaf serve` to never, and zero disables both.
 
@@ -100,9 +100,9 @@ Images and media of any size do not travel inside messages. In the app, `src/raw
 
 ## Configuration and build
 
-`tauri.conf.json` names the product `leaf reader` (`dev.leaf.reader`), points `frontendDist` at `packages/ui/dist/app`, declares no windows (the app makes them all), and leaves Tauri's bundler off for `bin/bundle`. `capabilities/default.json` gives every window the core and event defaults, window dragging, and `dialog:default`. Navigation is limited in code: each webview's `on_navigation` calls `launch::navigation_allowed`, which loads only the app's own pages and frames it builds itself (srcdoc, blob, data), so a block in a document cannot send a request by pointing its frame somewhere. Clicked links go to `leaf_open_url`, which opens only schemes allowed in Settings and never `javascript`, `file`, `data`, `blob`, `vbscript` or `about`.
+`tauri.conf.json` names the product `leaf reader` (`dev.leaf.reader`), points `frontendDist` at `packages/ui/dist/app`, declares no windows (the app makes them all), and leaves Tauri's bundler off for `scripts/bundle.sh`. `capabilities/default.json` gives every window the core and event defaults, window dragging, and `dialog:default`. Navigation is limited in code: each webview's `on_navigation` calls `launch::navigation_allowed`, which loads only the app's own pages and frames it builds itself (srcdoc, blob, data), so a block in a document cannot send a request by pointing its frame somewhere. Clicked links go to `leaf_open_url`, which opens only schemes allowed in Settings and never `javascript`, `file`, `data`, `blob`, `vbscript` or `about`.
 
-`build.rs` stops with "build the ui first (bin/build)" when `packages/ui/dist/app/index.html` is missing, because the UI is embedded at compile time, then runs `tauri_build::build()`.
+`build.rs` stops with "build the ui first (just build)" when `packages/ui/dist/app/index.html` is missing, because the UI is embedded at compile time, then runs `tauri_build::build()`.
 
 ## Tests
 

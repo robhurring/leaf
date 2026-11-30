@@ -21,7 +21,7 @@
 
 The first message of a session must be `hello` with the engine's `PROTOCOL_VERSION`. Anything else, or a different version, earns a `bad_request` error and marks the session closed; from then on `handle` returns nothing and `is_closed` tells the transport to drop it. The `welcome` reply carries the source's root and capabilities, the `EngineConfig` values the page needs (PlantUML, mention and topic URLs, `max_entries`, the relay URL), a fixed local participant named "You", and the stored preferences. When `EngineConfig::raw_base` is set, the capabilities advertise it so the page fetches file bytes from the app's own URLs instead of the default `/raw/` path.
 
-The other requests map one to one onto `Source` methods: `list` becomes `tree`, `read` becomes `file`, `search` becomes `matches`, `search_text` becomes `text_matches`, and `blame` becomes `blame_hunks`. A `preferences` message is merged into the store and gets no reply. Search results are capped at `max_entries` and text search at 200 lines, whatever limit the client asks for. The presence frames (`at`, `slide`, `stage`, `pointer`, `ink` and its undo and clear) are accepted and answered with nothing, because presence is the relay's and the page's business (see [sharing.md](sharing.md)).
+The other requests map one to one onto `Source` methods: `list` becomes `tree`, `read` becomes `file`, `search` becomes `matches`, `search_text` becomes `text_matches`, and `blame` becomes `blame_hunks`. A `preferences` message is merged into the store and gets no reply. Search results are capped at `max_entries` and text search at 200 lines, whatever limit the client asks for. The presence frames (`at`, `slide`, `stage`, `pointer`, `ink`, `inking`, and ink's undo and clear) are accepted and answered with nothing, because presence is the relay's and the page's business (see [sharing.md](sharing.md)).
 
 Pushes travel separately. `subscribe` and `unsubscribe` edit a session's set of paths; a session is subscribed to a path when it named that path, a folder containing it, or `""` for everything. `feed_change` takes a `ChangeEvent` and sends a `changed` message, addressed by `SessionId`, on a broadcast channel to every greeted, open session subscribed to the path or, for a rename, to its old path. Transports read that channel through `pushes()` and forward only their own session's messages. In `crates/leaf-app/src/serve.rs`, `build_engine` wires a `DiskSource`, a `PreferencesStore` at `<config_dir>/preferences.json`, and a `Watcher` whose events it feeds to `feed_change`; app windows on the same folder share one engine and one watcher.
 
@@ -45,7 +45,7 @@ Pushes travel separately. `subscribe` and `unsubscribe` edit a session's set of 
 
 ## Ignore rules
 
-`Ignorer` in `crates/leaf-core/src/ignore.rs` combines `always` patterns, which apply everywhere, with each directory's `.gitignore`, read lazily, cached, and scoped to that directory, so a nested `.gitignore` sees paths relative to itself. A bad pattern is treated as a configuration mistake and skipped rather than crashing. Paths outside the root are always ignored and never an error, so the watcher can safely ask about anything the OS reports.
+`Ignorer` in `crates/leaf-core/src/ignore.rs` combines `always` patterns, which apply everywhere, with each directory's `.gitignore`, read lazily, cached, and scoped to that directory, so a nested `.gitignore` sees paths relative to itself. Only real directories are remembered, since a path can name any number that don't exist. A bad pattern is treated as a configuration mistake and skipped rather than crashing. Paths outside the root are always ignored and never an error, so the watcher can safely ask about anything the OS reports.
 
 ## Watching
 
@@ -65,14 +65,14 @@ The commands are `open` (the default), `serve`, `share`, and `relay start`, plus
 
 | Setting            | Environment             | Flag                            | Default                                        |
 | ------------------ | ----------------------- | ------------------------------- | ---------------------------------------------- |
-| `host`             | `HOST`                  | `--host`                        | `127.0.0.1` (`0.0.0.0` for `relay`)            |
-| `port`             | `PORT`                  | `--port`                        | `4321`                                         |
+| `host`             | `HOST`                  | `-H`, `--host`                  | `127.0.0.1` (`0.0.0.0` for `relay`)            |
+| `port`             | `PORT`                  | `-p`, `--port`                  | `4321`                                         |
 | `log_level`        | `LOG_LEVEL`             | `-l`, `--log-level`             | `warn` (error, warn, info, debug)              |
 | `log_format`       | `LOG_FORMAT`            | `--log-format`                  | `text` (or `json`)                             |
 | `plantuml_url`     | `PLANTUML_URL`          | `--plantuml-url`                | unset                                          |
-| `relay_url`        | `LEAF_RELAY_URL`        | `--relay-url`                   | unset (no Share button)                        |
-| `open`             | `LEAF_OPEN`             | `--open`, `--no-open`           | `true`                                         |
-| `ignore`           | `LEAF_IGNORE`           | `--ignore`                      | `.git,node_modules,.DS_Store`                  |
+| `relay_url`        | `LEAF_RELAY_URL`        | `-r`, `--relay-url`             | unset (no Share button)                        |
+| `open`             | `LEAF_OPEN`             | `-o`, `--open`, `--no-open`     | `true`                                         |
+| `ignore`           | `LEAF_IGNORE`           | `-i`, `--ignore`                | `.git,node_modules,.DS_Store`                  |
 | `gitignore`        | `LEAF_GITIGNORE`        | `--gitignore`, `--no-gitignore` | `true`                                         |
 | `max_entries`      | `LEAF_MAX_ENTRIES`      | none                            | `5000`                                         |
 | `max_inline_bytes` | `LEAF_MAX_INLINE_BYTES` | none                            | `2097152` (2 MiB)                              |
