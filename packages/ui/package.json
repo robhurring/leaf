@@ -32,6 +32,7 @@
     "@types/mdast": "^4.0.4",
     "chart.js": "^4.6.1",
     "d3-geo": "^3.1.1",
+    "gifenc": "^1.0.3",
     "hast-util-to-jsx-runtime": "^2.3.6",
     "hast-util-to-string": "^3.0.1",
     "katex": "^0.19.1",

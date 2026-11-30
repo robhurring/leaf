@@ -10,13 +10,15 @@ export type Libs = { three: string };
 export type Boot = { kind: LiveKind; code: string; theme: Theme; paused: boolean; libs?: Libs };
 
 export type ToFrame =
-  | { leaf: 'live'; type: 'play' | 'pause' | 'restart' | 'step' }
+  | { leaf: 'live'; type: 'play' | 'pause' | 'restart' | 'step' | 'record-stop' }
+  | { leaf: 'live'; type: 'record'; fps: number }
   | { leaf: 'live'; type: 'snapshot'; id: number }
   | { leaf: 'live'; type: 'theme'; theme: Theme };
 export type FromFrame =
   | { leaf: 'live'; type: 'ready' }
   | { leaf: 'live'; type: 'error'; message: string; line?: number }
-  | { leaf: 'live'; type: 'snapshot'; id: number; url: string };
+  | { leaf: 'live'; type: 'snapshot'; id: number; url: string }
+  | { leaf: 'live'; type: 'frame'; bitmap: ImageBitmap };
 
 export const FRAME_CSP =
   "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:";
@@ -59,11 +61,28 @@ export function buildSrcdoc(boot: Boot, harnessSource: string): string {
   ].join('');
 }
 
+/** The biggest side a recorded frame may have, and how tall it may be for its width. */
+const MAX_FRAME_SIDE = 4096;
+const MAX_FRAME_ASPECT = 4;
+
+/** A recorded frame: a real ImageBitmap where the browser has them, of a size worth
+ *  reading. A pane is someone else's code, so anything else is turned away. */
+function isPicture(b: unknown): boolean {
+  if (typeof b !== 'object' || b === null) return false;
+  if (typeof ImageBitmap !== 'undefined' && !(b instanceof ImageBitmap)) return false;
+  const { width, height } = b as { width?: unknown; height?: unknown };
+  if (typeof width !== 'number' || typeof height !== 'number') return false;
+  if (!(width >= 1 && height >= 1)) return false;
+  if (width > MAX_FRAME_SIDE || height > MAX_FRAME_SIDE) return false;
+  return height <= width * MAX_FRAME_ASPECT;
+}
+
 export function isFromFrame(data: unknown): data is FromFrame {
   if (typeof data !== 'object' || data === null) return false;
   const d = data as Record<string, unknown>;
   if (d.leaf !== 'live') return false;
   if (d.type === 'ready') return true;
+  if (d.type === 'frame') return isPicture(d.bitmap);
   if (d.type === 'snapshot')
     return (
       typeof d.id === 'number' &&

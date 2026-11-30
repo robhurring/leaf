@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   FRAME_CSP,
   buildSrcdoc,
@@ -16,6 +16,34 @@ const boot = (over: Partial<Boot> = {}): Boot => ({
 });
 const HARNESS = 'function (win) { win.harnessRan = true; }';
 const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html');
+
+describe('a recorded frame from a pane', () => {
+  const frame = (bitmap: unknown) => isFromFrame({ leaf: 'live', type: 'frame', bitmap });
+  // Where there is no ImageBitmap (here, a stand-in), a picture is anything with a size.
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is a picture of a sensible size; anything else is turned away', () => {
+    vi.stubGlobal('ImageBitmap', undefined);
+    expect(frame({ width: 4, height: 2 })).toBe(true);
+    expect(frame({ width: 4096, height: 4096 })).toBe(true);
+    expect(frame('x')).toBe(false);
+    expect(frame(undefined)).toBe(false);
+    expect(frame({ width: 0, height: 2 })).toBe(false);
+    expect(frame({ width: 10, height: 41 })).toBe(false);
+    expect(frame({ width: 4097, height: 100 })).toBe(false);
+    expect(frame({ width: 5000, height: 5000 })).toBe(false);
+  });
+
+  it('must be a real ImageBitmap where there is one', () => {
+    class Bitmap {
+      width = 4;
+      height = 2;
+    }
+    vi.stubGlobal('ImageBitmap', Bitmap);
+    expect(frame(new Bitmap())).toBe(true);
+    expect(frame({ width: 4, height: 2 })).toBe(false);
+  });
+});
 
 describe('live pane frame', () => {
   it('pane height is 320 unless the fence says otherwise, clamped to 120–1200', () => {
@@ -85,6 +113,10 @@ describe('live pane frame', () => {
     expect(
       isFromFrame({ leaf: 'live', type: 'snapshot', id: 1, url: 'data:image/png;base64,AA' }),
     ).toBe(true);
+    // Only a picture can come back from a pane; nothing that only looks like one.
+    expect(
+      isFromFrame({ leaf: 'live', type: 'frame', bitmap: { width: 4, height: 2, close() {} } }),
+    ).toBe(false);
     // Only a PNG of the picture, never a link somewhere.
     expect(isFromFrame({ leaf: 'live', type: 'snapshot', id: 1, url: 'https://x/y.png' })).toBe(
       false,

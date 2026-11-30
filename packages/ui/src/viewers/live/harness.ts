@@ -188,6 +188,15 @@ export function harness(win: Window): void {
       }
       return;
     }
+    if (d.type === 'record') {
+      const fps = Number((d as { fps?: unknown }).fps);
+      recording = { every: 1000 / (fps > 0 && fps <= 60 ? fps : 15), last: -Infinity };
+      return;
+    }
+    if (d.type === 'record-stop') {
+      recording = null;
+      return;
+    }
     if (d.type === 'step') {
       // One frame, a sixtieth of a second on, then stay paused.
       if (!paused) setPaused(true);
@@ -222,6 +231,21 @@ export function harness(win: Window): void {
   // Runs before each frame's callbacks (a canvas's zoom).
   let beforeFrame: (() => void) | null = null;
   let manual = false;
+  // While leaf records a GIF: the picture right after a frame is drawn, while a WebGL
+  // canvas still holds it, at most once every `every` milliseconds. A little slack keeps
+  // a 60 Hz display from missing a beat at 15 a second.
+  let recording: { every: number; last: number } | null = null;
+  const capture = (ts: number) => {
+    if (!recording || ts - recording.last < recording.every * 0.9) return;
+    const surface = doc.querySelector('canvas');
+    if (!surface || typeof w.createImageBitmap !== 'function') return;
+    recording.last = ts;
+    w.createImageBitmap(surface).then(
+      (bitmap: ImageBitmap) =>
+        win.parent.postMessage({ leaf: 'live', type: 'frame', bitmap }, '*', [bitmap]),
+      () => {},
+    );
+  };
   const loop = (ts: number) => {
     if (failed) return;
     const dt = last === null ? 0 : ts - last;
@@ -236,6 +260,7 @@ export function harness(win: Window): void {
       return;
     }
     drewFirst = true;
+    capture(ts);
     if (firstOnly) {
       firstOnly = false;
       setPaused(true);

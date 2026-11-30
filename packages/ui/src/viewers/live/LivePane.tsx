@@ -30,6 +30,8 @@ import {
 import { harness } from './harness.js';
 import { loadThreeLibs } from './libs.js';
 import { useHold } from './useHold.js';
+import { RecordControls, useGifRecorder } from './RecordControls.js';
+import { backdropOf } from '../../stage/image.js';
 
 /** How long a loaded frame has to say it's ready before the pane calls it a failure. */
 const START_TIMEOUT_MS = 12_000;
@@ -181,6 +183,7 @@ export function LivePane(props: ViewerProps & { fill?: boolean }) {
       if (!frame.current || e.source !== frame.current.contentWindow) return;
       if (!isFromFrame(e.data)) return;
       if (e.data.type === 'ready') hear({ ready: true });
+      else if (e.data.type === 'frame') rec.frame(e.data.bitmap);
       else if (e.data.type === 'error')
         hear({ failure: { message: e.data.message, line: e.data.line } });
     };
@@ -204,6 +207,23 @@ export function LivePane(props: ViewerProps & { fill?: boolean }) {
   }, []);
 
   // Step pauses the pane, and repeats while held.
+  // A GIF of the pane, saved as `<document>-<block>.gif`.
+  const base =
+    docPath
+      .split('/')
+      .pop()
+      ?.replace(/\.[^.]+$/, '') || 'animation';
+  const rec = useGifRecorder({
+    send,
+    background: () => (host.current ? backdropOf(host.current) : '#ffffff'),
+    name: `${base}-${hash}.gif`,
+    paused: userPaused,
+    setPaused: setUserPaused,
+  });
+  // A frame started over (new code, a restart) is a different recording.
+  const { cancel } = rec;
+  useEffect(() => cancel, [frameKey, cancel]);
+
   const holdStep = useHold(() => {
     setUserPaused(true);
     send({ leaf: 'live', type: 'step' });
@@ -233,6 +253,7 @@ export function LivePane(props: ViewerProps & { fill?: boolean }) {
       data-state={state}
       data-kind={kind}
       data-fill={fill ? '' : undefined}
+      data-gif={rec.phase.at === 'idle' ? undefined : rec.phase.at}
     >
       <div className="leaf-live-view" style={height ? { height } : undefined}>
         {shared && iframe ? (
@@ -272,6 +293,7 @@ export function LivePane(props: ViewerProps & { fill?: boolean }) {
           >
             <Restart size={15} />
           </button>
+          <RecordControls rec={rec} />
         </div>
       </div>
       {failure && (

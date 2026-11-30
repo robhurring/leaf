@@ -196,6 +196,71 @@ fn leaf_open_speaker(webview: Webview<Wry>, path: String) -> Result<(), String> 
     Ok(())
 }
 
+/// Copies a GIF a live pane recorded. The webview can't put a GIF on the clipboard, so
+/// the bytes (the request's raw body) go to a file in the temp folder, named by the
+/// `leaf-name` header, and that file goes on the pasteboard: pasting into Slack or a
+/// document attaches it. Each copy gets a folder of its own, so one not yet pasted is
+/// never overwritten. macOS only; elsewhere the UI is told no and stops offering.
+#[tauri::command]
+fn leaf_copy_gif(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    /// Far beyond any 15 second, 640 pixel recording.
+    const MAX_GIF_BYTES: usize = 64 << 20;
+    static COPIES: AtomicU32 = AtomicU32::new(0);
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected the GIF's bytes".into());
+    };
+    if bytes.len() > MAX_GIF_BYTES {
+        return Err("the GIF is too big to copy".into());
+    }
+    if !bytes.starts_with(b"GIF8") {
+        return Err("not a GIF".into());
+    }
+    let name: String = (request.headers().get("leaf-name"))
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("animation.gif")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        .collect();
+    let name = if name.ends_with(".gif") && !name.starts_with('.') {
+        name
+    } else {
+        "animation.gif".into()
+    };
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let copy = COPIES.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir()
+        .join("leaf-gifs")
+        .join(format!("{stamp}-{copy}"));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(name);
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    file_to_pasteboard(&path)
+}
+
+#[cfg(target_os = "macos")]
+fn file_to_pasteboard(path: &Path) -> Result<(), String> {
+    use objc2::runtime::ProtocolObject;
+    use objc2_app_kit::{NSPasteboard, NSPasteboardWriting};
+    use objc2_foundation::{NSArray, NSString, NSURL};
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    let item: objc2::rc::Retained<ProtocolObject<dyn NSPasteboardWriting>> =
+        ProtocolObject::from_retained(url);
+    let board = NSPasteboard::generalPasteboard();
+    board.clearContents();
+    if board.writeObjects(&NSArray::from_retained_slice(&[item])) {
+        Ok(())
+    } else {
+        Err("the pasteboard refused the GIF".into())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn file_to_pasteboard(_path: &Path) -> Result<(), String> {
+    Err("copying a GIF is only available on macOS".into())
+}
+
 /// A tab's UI has painted: show its window. Windows open hidden so they never flash blank.
 #[tauri::command]
 fn leaf_ready(webview: Webview<Wry>) {
@@ -554,6 +619,7 @@ pub fn run(config: Config, link: Option<String>, welcome: bool) -> i32 {
             leaf_ready,
             leaf_open_url,
             leaf_open_speaker,
+            leaf_copy_gif,
             tabbed::leaf_tabs,
             tabbed::leaf_select_tab,
             tabbed::leaf_close_tab,

@@ -182,7 +182,7 @@ export async function copyImage(svg: SVGElement): Promise<void> {
 }
 
 /** The page color behind `el`, so a copied picture keeps its background when pasted. */
-function backdropOf(el: Element): string {
+export function backdropOf(el: Element): string {
   for (let e: Element | null = el; e; e = e.parentElement) {
     const bg = getComputedStyle(e).backgroundColor;
     if (bg && bg !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(bg)) return bg;
@@ -250,7 +250,12 @@ export async function copyFrame(frame: HTMLIFrameElement): Promise<void> {
 }
 
 export function downloadText(text: string, name: string, type = 'image/svg+xml'): void {
-  const url = URL.createObjectURL(new Blob([text], { type }));
+  downloadBlob(new Blob([text], { type }), name);
+}
+
+/** Saves a file the page made, such as a recorded GIF, under `name`. */
+export function downloadBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
