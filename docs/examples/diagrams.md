@@ -253,6 +253,10 @@ A scratch pad for this page.
 
 `size: 800x360` sets the sheet and `height=480` after ` ```draw ` the block; any other text in the block is a note to yourself (two blocks with the same text share one drawing).
 
+## Interactive
+
+A ` ```diagram ` block is a Mermaid diagram you step through: each step lights the pieces it names and keeps what came before. [Interactive diagrams](./diagrams/interactive.md) has a few to click through. (A spike.)
+
 ## Standalone files
 
 The same viewers open files on their own: [flow.mmd](./diagrams/flow.mmd), [sequence.puml](./diagrams/sequence.puml), and [sketch.excalidraw](./diagrams/sketch.excalidraw), each ready to pan, zoom, and draw on. [whiteboard.draw](./diagrams/whiteboard.draw) is a sheet that fills the window, with its tools in the file toolbar. Every diagram's tools end with **Copy as image** and **Download SVG**, and both include what you drew on it.

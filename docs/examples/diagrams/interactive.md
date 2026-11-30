@@ -1,4 +1,4 @@
-# Stepped diagrams
+# Interactive diagrams
 
 > A spike. A ` ```diagram ` block is a Mermaid diagram with a list of steps beside it: each step is a caption and the pieces that arrive with it. Click the arrows under a diagram, or click the diagram and use the arrow keys. Clicking a box goes to the step that brings it.
 
