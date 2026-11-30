@@ -326,6 +326,7 @@ html[data-resizing] .leaf-resizer::after {
 /* Whole files other than markdown fill the column like an editor. */
 .leaf-main-inner[data-viewer='code'],
 .leaf-main-inner[data-viewer='mermaid'],
+.leaf-main-inner[data-viewer='steps'],
 .leaf-main-inner[data-viewer='plantuml'],
 .leaf-main-inner[data-viewer='excalidraw'],
 .leaf-main-inner[data-viewer='draw'],
@@ -2201,10 +2202,14 @@ a.leaf-pill:hover {
   stroke-linejoin: round;
 }
 .leaf-toolbox {
+  /* Along the top, under the title bar, where a file's own tools are. Centered on a whole
+     pixel: a half-pixel shift blurs the icons. */
   position: absolute;
+  top: 52px;
   left: 50%;
-  bottom: 16px;
   transform: translateX(-50%);
+  left: round(down, 50%, 1px);
+  transform: translateX(round(down, -50%, 1px));
   display: flex;
   align-items: center;
   gap: 2px;
@@ -2375,6 +2380,7 @@ html[data-connection='lost'] .leaf-math-pending {
 /* Diagrams sit straight on the page (Mermaid's label boxes and PlantUML's transparent
    output look patchy on a tinted block), centered. */
 .leaf-frame[data-viewer='mermaid'],
+.leaf-frame[data-viewer='steps'],
 .leaf-frame[data-viewer='plantuml'],
 .leaf-frame[data-viewer='excalidraw'],
 .leaf-frame[data-viewer='image'] {
@@ -3500,6 +3506,8 @@ html[data-resizing] .leaf-blame-resizer::after {
   background: var(--leaf-doc-bg);
 }
 .leaf-draw-block .leaf-toolbox {
+  /* A sheet in a document keeps its tools under the drawing. */
+  top: auto;
   bottom: 10px;
   max-width: calc(100% - 16px);
   overflow-x: auto;
