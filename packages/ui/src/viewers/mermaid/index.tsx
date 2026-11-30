@@ -53,7 +53,7 @@ const DARK = {
 };
 const cache = new Map<string, Promise<string>>();
 
-async function renderMermaid(code: string, dark: boolean): Promise<string> {
+export async function renderMermaid(code: string, dark: boolean): Promise<string> {
   const key = `${dark ? 'd' : 'l'}:${contentHash(code)}`;
   let p = cache.get(key);
   if (!p) {

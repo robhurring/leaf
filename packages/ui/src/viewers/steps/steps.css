@@ -1,0 +1,126 @@
+/* SPIKE. A stepped diagram (viewers/steps): Mermaid's picture, each piece in one of three
+   states set from the step number. Mermaid styles its own shapes under the diagram's id,
+   so what a state changes is marked important. */
+.leaf-steps {
+  margin: 0;
+  outline: none;
+  border-radius: 10px;
+}
+.leaf-steps:focus-visible {
+  box-shadow: 0 0 0 2px var(--leaf-accent-soft);
+}
+.leaf-steps-art [data-step] {
+  transition:
+    opacity 0.45s ease,
+    filter 0.45s ease;
+}
+.leaf-steps-art [data-step] :is(rect, path, polygon, circle, ellipse),
+.leaf-steps-art path[data-step],
+.leaf-steps-art line[data-step] {
+  transition:
+    stroke 0.45s ease,
+    stroke-width 0.45s ease;
+}
+/* Not yet: faint, so the whole shape of the thing is there to grow into. */
+.leaf-steps-art [data-step='ahead'] {
+  opacity: 0.13;
+}
+.leaf-steps-art [data-step-first]:not([data-step-first='0']) {
+  cursor: pointer;
+}
+/* This step's: the accent on its outline, and a little lift. */
+.leaf-steps-art g.node[data-step='now'] {
+  filter: drop-shadow(0 4px 7px var(--leaf-accent-soft));
+}
+.leaf-steps-art g.node[data-step='now'] :is(rect, path, polygon, circle, ellipse).label-container,
+.leaf-steps-art g.cluster[data-step='now'] > rect {
+  stroke: var(--leaf-accent) !important;
+  stroke-width: 2.5px !important;
+}
+/* An arrow this step brought flows toward its head. */
+.leaf-steps-art :is(path, line)[data-step='now'] {
+  stroke: var(--leaf-accent) !important;
+  stroke-width: 2.5px !important;
+  stroke-dasharray: 7 5 !important;
+  animation: leaf-steps-flow 0.8s linear infinite;
+}
+.leaf-steps-art text[data-step='now'] {
+  fill: var(--leaf-accent) !important;
+}
+@keyframes leaf-steps-flow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.leaf-steps-dot {
+  fill: var(--leaf-accent);
+  pointer-events: none;
+}
+.leaf-steps-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 10px;
+  padding: 0 4px 2px 6px;
+}
+.leaf-steps-caption {
+  flex: 1;
+  margin: 0;
+  min-height: 3em;
+  color: var(--leaf-doc-text-2);
+  font-size: 0.95em;
+  line-height: 1.5;
+}
+.leaf-steps-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--leaf-line);
+  border-radius: 8px;
+  color: var(--leaf-text-2);
+  font-size: 12px;
+}
+.leaf-steps-nav button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.leaf-steps-nav button:hover:not(:disabled) {
+  background: var(--leaf-accent-soft);
+  color: var(--leaf-accent);
+}
+.leaf-steps-nav button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.leaf-steps-back {
+  display: grid;
+  transform: rotate(180deg);
+}
+.leaf-steps-count {
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.leaf-steps-unknown {
+  margin: 6px 0 0;
+  color: #c2410c;
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .leaf-steps-art [data-step],
+  .leaf-steps-art [data-step] * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -18,12 +18,14 @@ import { image } from './image/index.js';
 import { markdown } from './markdown/index.js';
 import { media } from './media/index.js';
 import { draw } from './draw/index.js';
+import { steps } from './steps/index.js';
 
 /** The app-wide viewer registry with the built-in viewers. */
 export const viewers = createViewerRegistry();
 for (const v of [
   markdown,
   mermaid,
+  steps,
   plantuml,
   excalidraw,
   csv,
@@ -80,6 +82,7 @@ export type { Viewer, ViewerProps, Action } from './types.js';
 export {
   markdown,
   mermaid,
+  steps,
   plantuml,
   excalidraw,
   csv,
