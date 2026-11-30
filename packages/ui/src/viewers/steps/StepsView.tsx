@@ -9,6 +9,7 @@ import { useAppearance } from '../appearance.js';
 import { contentHash } from '../hash.js';
 import { renderMermaid } from '../mermaid/index.js';
 import { Chevron } from '../../icons/index.js';
+import { Markdown } from '../../components/Markdown.js';
 import { edgeKey, parseSpec, plan, stateAt, type Pieces, type Plan } from './model.js';
 import './steps.css';
 
@@ -103,7 +104,7 @@ function travel(line: SVGGeometryElement) {
   requestAnimationFrame(tick);
 }
 
-export default function StepsView({ content, appearance }: ViewerProps) {
+export default function StepsView({ content, appearance, docPath }: ViewerProps) {
   const code = content ?? '';
   const dark = useAppearance(appearance) === 'dark';
   const spec = useMemo(() => parseSpec(code), [code]);
@@ -114,7 +115,7 @@ export default function StepsView({ content, appearance }: ViewerProps) {
   const [found, setFound] = useState<Found | null>(null);
   const [at, setAt] = useState(1);
   const was = useRef(0);
-  const note = useRef<HTMLParagraphElement>(null);
+  const note = useRef<HTMLDivElement>(null);
   // Where the caption sits: beside what this step lights, so the words follow the action.
   const [spot, setSpot] = useState<{ x: number; y: number; caret: number; side: Side } | null>(
     null,
@@ -239,6 +240,8 @@ export default function StepsView({ content, appearance }: ViewerProps) {
     if (!stage || typeof ResizeObserver === 'undefined') return;
     const seen = new ResizeObserver(place);
     seen.observe(stage);
+    // The caption too: its markdown is drawn a moment after the step changes.
+    if (note.current) seen.observe(note.current);
     return () => seen.disconnect();
   }, [place]);
 
@@ -314,7 +317,7 @@ export default function StepsView({ content, appearance }: ViewerProps) {
         onPointerMove={(e) => setDir(side(e.clientX, e.currentTarget))}
         onPointerLeave={() => setDir(null)}
       >
-        <p
+        <div
           ref={note}
           className="leaf-steps-note"
           aria-live="polite"
@@ -330,8 +333,11 @@ export default function StepsView({ content, appearance }: ViewerProps) {
           }
         >
           <span className="leaf-steps-n">{step}</span>
-          {steps?.steps[step - 1]?.caption}
-        </p>
+          {/* A caption is a line of markdown: emphasis, code, a link. */}
+          <div className="leaf-steps-text">
+            <Markdown source={steps?.steps[step - 1]?.caption ?? ''} docPath={docPath} />
+          </div>
+        </div>
         <div
           ref={art}
           className="leaf-diagram leaf-mermaid leaf-steps-art"

@@ -172,39 +172,37 @@ steps:
 
 ### A request, end to end
 
-A step can bring several pieces, name an arrow to give it a step of its own, light a group, and come back to a piece it showed before.
+A step can bring several pieces, name an arrow to give it a step of its own, light a group, and come back to a piece it showed before. A caption is a line of markdown, so it can have **emphasis**, `code` and links.
 
 ```imermaid
 mermaid: |
   flowchart TD
-    app[iOS app]
-    rt[Realtime API]
-    subgraph public[Public network]
-      web[Web server]
+    browser[Browser]
+    subgraph edge[Edge]
+      cdn[CDN]
+      lb[Load balancer]
     end
-    subgraph sandbox[Private sandbox]
-      worker[Worker]
-      agent[Coding agent]
-      bridge[Event bridge :9100]
+    subgraph app[Application]
+      api[API server]
+      cache[(Cache)]
+      db[(Database)]
     end
-    app -->|WebRTC audio| rt
-    app -->|POST /session| web
-    web -->|connect_call| worker
-    rt -->|run_task| worker
-    worker -->|spawns| agent
-    agent -->|events| bridge
-    bridge -->|results| web
-    web -->|cards| app
+    browser -->|GET /orders/42| cdn
+    cdn -->|miss| lb
+    lb -->|picks a server| api
+    api -->|lookup| cache
+    api -->|query| db
+    db -->|rows| api
+    api -->|200 JSON| browser
 steps:
-  - You talk to the app on your phone.: [app]
-  - Audio streams to the Realtime API, which transcribes it and decides what to do.: [rt]
-  - The app pairs with the public server, the only part that faces the internet.: [public, web]
-  - The server connects the call to a worker inside your own sandbox.: [sandbox, worker]
-  - When the model wants something done, it sends the worker a task.: [rt -> worker]
-  - The worker spawns whichever coding agent you use, with your files.: [agent]
-  - The agent reports what it does to a local bridge.: [bridge]
-  - Results flow back out through the server.: [bridge -> web, web]
-  - And land on your phone as cards, while the voice reads the answer.: [web -> app, app]
+  - Someone opens a page, and the browser asks for an order.: [browser]
+  - The request lands at the **edge** first, on the nearest CDN node.: [edge, cdn]
+  - The CDN has no copy of it, so it passes the request inward.: [lb]
+  - The load balancer picks a healthy server.: [app, api]
+  - The server checks its cache before doing any real work, under the key `order-42`.: [cache]
+  - Nothing there either, so it asks the database.: [api -> db, db]
+  - The rows come back to the server.: [db -> api, api]
+  - And the answer goes out to the browser, a `200` with the order as JSON.: [api -> browser, browser]
 ```
 
 ### A conversation

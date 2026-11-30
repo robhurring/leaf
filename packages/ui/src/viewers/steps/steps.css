@@ -70,6 +70,8 @@
   top: 0;
   left: 0;
   z-index: 1;
+  display: flex;
+  align-items: flex-start;
   box-sizing: border-box;
   max-width: min(340px, 100%);
   margin: 0;
@@ -132,7 +134,21 @@
       14 14,
     e-resize !important;
 }
+/* The caption's markdown: its paragraphs sit tight, and only its links take the pointer. */
+.leaf-steps-text {
+  min-width: 0;
+}
+.leaf-steps-text :is(p, ul, ol) {
+  margin: 0;
+}
+.leaf-steps-text :is(p, ul, ol) + :is(p, ul, ol) {
+  margin-top: 0.4em;
+}
+.leaf-steps-text a {
+  pointer-events: auto;
+}
 .leaf-steps-n {
+  flex: none;
   display: inline-grid;
   place-items: center;
   min-width: 1.5em;
