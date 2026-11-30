@@ -396,8 +396,11 @@ export function Reader(props: ReaderProps) {
   // Only markdown has an outline; other files hide it without touching the saved setting.
   const outlineAvailable = !ended && (!file || isMarkdown);
   const outlineOn = outlineAvailable && outlineOpen;
-  const treeShown = usePresence(treeAvailable && treeOpen);
-  const outlineShown = usePresence(outlineOn);
+  // A sidebar slides when its own switch is flipped, never because the files or the document
+  // arrived: until one of them has, the page is still loading and nothing moves.
+  const loaded = rootEntries !== undefined || !!file;
+  const treeShown = usePresence(treeAvailable && treeOpen, 220, treeOpen, loaded);
+  const outlineShown = usePresence(outlineOn, 220, outlineOpen, loaded);
 
   // ⌘K lists the window's other tabs; asked for each time it opens.
   const [otherTabs, setOtherTabs] = useState<GoToTab[]>([]);

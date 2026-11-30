@@ -108,6 +108,9 @@ test('table headers sort, and their edges drag to set a column width', async ({ 
   const level = table.getByRole('columnheader', { name: 'Level' });
   const levels = () => table.locator('tbody tr td:first-child').allTextContents();
   await expect(table).toBeVisible();
+  // The widths measured below are the text's: wait for the page's fonts, which on a busy
+  // machine can land mid-test and lay the table out again.
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await expect.poll(levels).toEqual(['21', '9', '13']);
   await level.click();
   await expect.poll(levels).toEqual(['9', '13', '21']);
@@ -313,13 +316,32 @@ test('the sidebars push the document aside, down to the smallest window', async 
 
 test('the sidebars slide out and in, and the document moves with the files', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 800 });
+  // Every slide that starts, from before the page's own scripts run.
+  await page.addInitScript(() => {
+    const slid: string[] = ((window as unknown as { slid: string[] }).slid = []);
+    document.addEventListener(
+      'animationstart',
+      (e) => /^leaf-(slide|pushed|pulled)-/.test(e.animationName) && slid.push(e.animationName),
+      true,
+    );
+  });
+  const slid = () => page.evaluate(() => (window as unknown as { slid: string[] }).slid);
   await page.goto('/README.md');
   await expect(page.locator('article h1').first()).toBeVisible();
   const tree = page.locator('.leaf-tree');
   const outline = page.locator('.leaf-outline');
   const doc = page.locator('.leaf-doc-col');
-  // Nothing slides as the page loads.
+  // Nothing slides as the page loads: not when the files arrive, and not when a file with no
+  // outline takes the outline away.
   await expect(tree).toHaveAttribute('data-state', 'open');
+  await expect(outline).toHaveAttribute('data-state', 'open');
+  expect(await slid()).toEqual([]);
+  await page.goto('/files/script.py');
+  await expect(page.locator('.cm-line').first()).toBeVisible();
+  await expect(outline).toHaveCount(0);
+  expect(await slid()).toEqual([]);
+  await page.goto('/README.md');
+  await expect(page.locator('article h1').first()).toBeVisible();
   await expect(outline).toHaveAttribute('data-state', 'open');
   const sliding = (el: typeof doc) =>
     el.evaluate((e) => e.getAnimations().map((a) => (a as CSSAnimation).animationName));
