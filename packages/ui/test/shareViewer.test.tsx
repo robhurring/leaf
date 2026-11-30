@@ -161,7 +161,8 @@ describe('viewing a share', () => {
   it('ended_replaces_the_document', async () => {
     const s = await open();
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
-    expect(screen.getByRole('combobox')).toBeTruthy();
+    // The palette is a chunk of its own, fetched when first needed.
+    expect(await screen.findByRole('combobox')).toBeTruthy();
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
     act(() => s.emit({ type: 'shareStatus', state: 'ended', reason: 'host' }));

@@ -87,8 +87,7 @@ test('examples render without console errors', async ({ page }) => {
 test('outline, numbering, anchors, palette', async ({ page }) => {
   await page.goto('/markdown.md');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  // Preferences live on the shared test server, so another browser's run may have left
-  // numbering on: turn it on only if it's off.
+  // Turn numbering on only if it's off, whatever an earlier test left saved.
   const numbering = page.getByRole('button', { name: 'Number headings' });
   if ((await numbering.getAttribute('aria-pressed')) !== 'true') await numbering.click();
   await expect(page.locator('article h2').first()).toContainText('1.');
@@ -265,11 +264,13 @@ test('diagram files open ready to pan, zoom, and draw, inside the window', async
   }
 });
 
-test('live update', async ({ page }) => {
-  const live = join(examples, 'live.md');
+test('live update', async ({ page }, info) => {
+  // A file of this browser's own: the browsers run at once, on the same folder.
+  const name = `live-${info.project.name}.md`;
+  const live = join(examples, name);
   writeFileSync(live, '# Live\n\nBefore.\n');
   try {
-    await page.goto('/live.md');
+    await page.goto(`/${name}`);
     await expect(page.getByText('Before.')).toBeVisible();
     appendFileSync(live, '\n## Added later\n\nAfter.\n');
     await expect(page.getByText('After.')).toBeVisible({ timeout: 5000 });
@@ -284,8 +285,7 @@ test('themes and text size are sticky', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Appearance and settings' }).click();
   await page.getByRole('menuitemradio', { name: 'Card' }).click();
-  // The browsers share one server and its saved settings, and run this at once: start
-  // from 100% so a size another browser left behind doesn't count.
+  // Start from 100%, so a size an earlier run left behind doesn't count.
   await page.getByRole('button', { name: 'Reset text size' }).click();
   await expect(page.getByRole('button', { name: 'Reset text size' })).toHaveText('100%');
   await page.getByRole('button', { name: 'Larger text' }).click();
