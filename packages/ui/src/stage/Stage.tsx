@@ -13,7 +13,7 @@ import type { ClientMessage } from '@leaf/protocol';
 import { X } from '../icons/index.js';
 import { createPortal } from 'react-dom';
 import { useStage, type StageContent, type StageTool } from '../store/stage.js';
-import { strokesFor, useAnnotations } from '../store/annotations.js';
+import { draftsFor, strokesFor, useAnnotations } from '../store/annotations.js';
 import { composeSvg, downloadText, inkBounds, placedPicture, svgTextToPng } from './image.js';
 import { Draw, useDrawing } from './Draw.js';
 import { PeerDots } from './PeerDots.js';
@@ -61,6 +61,12 @@ export function StageCanvas({
   const layerRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const drawing = useDrawing(open.docPath, open.blockHash, !embedded);
+  // Nothing on this canvas yet, from anyone: a blank sheet says what it is for.
+  const blank = useAnnotations(
+    (s) =>
+      strokesFor(s.strokes, open.docPath, open.blockHash).length === 0 &&
+      draftsFor(s.drafts, open.docPath, open.blockHash).length === 0,
+  );
 
   // In a share (but not on a draw board), the pointer, undo and clear go to the others;
   // the host also says which canvas it has open.
@@ -441,6 +447,13 @@ export function StageCanvas({
             <PeerDots docPath={open.docPath} blockHash={open.blockHash} scale={t.scale} />
           )}
         </div>
+        {/* Over the view, not on the layer: it neither zooms nor comes out in a copy. */}
+        {viewer.stage?.sheet && blank && !drawing.current && (
+          <div className="leaf-draw-hint">
+            <strong>Draw here</strong>
+            <span>The pencil, shapes and colors are in the bar above</span>
+          </div>
+        )}
       </div>
       {toolsSlot ? createPortal(toolbox, toolsSlot) : toolbox}
     </>

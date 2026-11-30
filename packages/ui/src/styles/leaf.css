@@ -3508,6 +3508,23 @@ html[data-resizing] .leaf-blame-resizer::after {
   flex: 1;
   background: var(--leaf-doc-bg);
 }
+/* A blank sheet says it can be drawn on; the first press takes the words away. */
+.leaf-draw-hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 4px;
+  text-align: center;
+  pointer-events: none;
+  color: var(--leaf-text-2);
+  font: 13px var(--leaf-font-ui);
+  opacity: 0.8;
+}
+.leaf-draw-hint strong {
+  font-size: 17px;
+  font-weight: 600;
+}
 /* The drawing's tools have the top of the block, so the block's own go to its foot. */
 .leaf-frame[data-viewer='draw'] .leaf-block-tools {
   top: auto;

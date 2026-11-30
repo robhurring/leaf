@@ -177,6 +177,27 @@ describe('drawing', () => {
     expect(useStage.getState()).toMatchObject({ tool: 'hand', sticky: false });
   });
 
+  it('a blank sheet says it can be drawn on, until something is', async () => {
+    const el = registries.blocks
+      .resolve('draw')!
+      .render('', '', { docPath: 'doc.md', config: {} }) as ReactElement;
+    render(el);
+    const toolbox = await screen.findByRole('toolbar', { name: 'Stage tools' });
+    const sheet = screen.getByTestId('stage-viewport');
+    expect(screen.getByText('Draw here')).toBeTruthy();
+    fireEvent.pointerEnter(sheet);
+    // Gone from the first press, not only once the stroke is kept.
+    fireEvent.pointerDown(sheet, { clientX: 10, clientY: 10, button: 0, pointerId: 1 });
+    expect(screen.queryByText('Draw here')).toBeNull();
+    fireEvent.pointerMove(sheet, { clientX: 40, clientY: 30, pointerId: 1 });
+    fireEvent.pointerUp(sheet, { pointerId: 1 });
+    expect(count()).toBe(1);
+    expect(screen.queryByText('Draw here')).toBeNull();
+    // Blank again, it says so again.
+    fireEvent.click(within(toolbox).getByRole('button', { name: 'Clear drawings' }));
+    expect(screen.getByText('Draw here')).toBeTruthy();
+  });
+
   it('a .draw file has the Stage tools in the file toolbar and no source view', async () => {
     const f: FileMessage = {
       type: 'file',
