@@ -329,7 +329,7 @@ A hand-drawn sketch of the pieces, exported straight from the scene JSON:
 
 ## Drawing
 
-A ` ```draw ` block is a blank sheet with the same tools as a diagram's zoomed view, along its foot: the hand to move around, the pencil, zoom, ink colors and brush sizes, **sticky ink** (off, strokes fade away), **undo** (or <kbd>⌘Z</kbd>), and **clear**. **Copy as image** and **Download SVG** keep what you drew. Scrolling over the sheet scrolls the page; pinch to zoom. Drawings last until you close leaf; nothing is written to the file.
+A ` ```draw ` block is a blank sheet with the same tools as a diagram's zoomed view, along its top: the hand to move around, the pencil, a rectangle, an ellipse and an arrow to drag out, zoom, ink colors and brush sizes, **sticky ink** (off, strokes fade away), **undo** (or <kbd>⌘Z</kbd>), and **clear**. **Copy as image** and **Download SVG** keep what you drew. Scrolling over the sheet scrolls the page; pinch to zoom. Drawings last until you close leaf; nothing is written to the file.
 
 ```draw
 size: 800x360

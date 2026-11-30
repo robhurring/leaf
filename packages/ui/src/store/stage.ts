@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import type { Viewer, ViewerProps } from '../viewers/types.js';
 
-export type StageTool = 'hand' | 'pencil';
+export type StageTool = 'hand' | 'pencil' | 'rect' | 'ellipse' | 'arrow';
 export type InkColor = 'red' | 'green' | 'blue';
 export type Brush = 'small' | 'medium' | 'large';
 

@@ -1,4 +1,4 @@
-// The floating toolbox on the Stage: hand, pencil, zoom, ink options.
+// The floating toolbox on the Stage: hand, pencil, shapes, zoom, ink options.
 import { useState } from 'react';
 import {
   Check,
@@ -25,6 +25,9 @@ type Props = {
   /** The picture with its ink, to the clipboard and as a file. */
   onCopy(): Promise<void>;
   onDownload(): Promise<void> | void;
+  /** The pointer coming onto the controls and leaving them (a sheet in a document). */
+  onPointerEnter?(e: React.PointerEvent): void;
+  onPointerLeave?(e: React.PointerEvent): void;
 };
 
 const COLORS: InkColor[] = ['red', 'green', 'blue'];
@@ -68,9 +71,21 @@ export function Toolbox(props: Props) {
     </button>
   );
   return (
-    <div className="leaf-toolbox" role="toolbar" aria-label="Stage tools">
+    <div
+      className="leaf-toolbox"
+      role="toolbar"
+      aria-label="Stage tools"
+      onPointerEnter={props.onPointerEnter}
+      onPointerLeave={props.onPointerLeave}
+    >
       {btn('Hand', tool === 'hand', () => setTool('hand'), <Hand size={16} />)}
       {canDraw && btn('Pencil', tool === 'pencil', () => setTool('pencil'), <PencilIcon />)}
+      {canDraw &&
+        btn('Rectangle', tool === 'rect', () => setTool('rect'), <ShapeIcon kind="rect" />)}
+      {canDraw &&
+        btn('Ellipse', tool === 'ellipse', () => setTool('ellipse'), <ShapeIcon kind="ellipse" />)}
+      {canDraw &&
+        btn('Arrow', tool === 'arrow', () => setTool('arrow'), <ShapeIcon kind="arrow" />)}
       <span className="leaf-tb-sep" />
       {btn('Zoom out', undefined, () => onZoom(1 / 1.25), <Minus size={14} />)}
       {btn('Zoom in', undefined, () => onZoom(1.25), <Plus size={14} />)}
@@ -138,6 +153,31 @@ function PencilIcon() {
     >
       <path d="m4 20 4-1L19 8l-3-3L5 16z" />
       <path d="m14 7 3 3" />
+    </svg>
+  );
+}
+
+function ShapeIcon({ kind }: { kind: 'rect' | 'ellipse' | 'arrow' }) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {kind === 'rect' && <rect x="4" y="6" width="16" height="12" rx="1.5" />}
+      {kind === 'ellipse' && <ellipse cx="12" cy="12" rx="8.5" ry="6.5" />}
+      {kind === 'arrow' && (
+        <>
+          <path d="M5 19 19 5" />
+          <path d="M10 5h9v9" />
+        </>
+      )}
     </svg>
   );
 }
