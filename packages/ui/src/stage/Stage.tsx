@@ -13,7 +13,7 @@ import type { ClientMessage } from '@leaf/protocol';
 import { X } from '../icons/index.js';
 import { createPortal } from 'react-dom';
 import { useStage, type StageContent, type StageTool } from '../store/stage.js';
-import { strokesFor, useAnnotations } from '../store/annotations.js';
+import { draftsFor, strokesFor, useAnnotations } from '../store/annotations.js';
 import { composeSvg, downloadText, inkBounds, placedPicture, svgTextToPng } from './image.js';
 import { Draw, useDrawing } from './Draw.js';
 import { PeerDots } from './PeerDots.js';
@@ -21,6 +21,7 @@ import { useDocuments } from '../store/documents.js';
 import { liveRole } from '../share/live.js';
 import { Toolbox } from './Toolbox.js';
 import { contentSize, sizeSvgs } from './measure.js';
+import { isShape } from './shapes.js';
 import { gestureFactor, wheelIntent } from './wheel.js';
 import { createViewport, type Transform } from './viewport.js';
 
@@ -60,6 +61,12 @@ export function StageCanvas({
   const layerRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const drawing = useDrawing(open.docPath, open.blockHash, !embedded);
+  // Nothing on this canvas yet, from anyone: a blank sheet says what it is for.
+  const blank = useAnnotations(
+    (s) =>
+      strokesFor(s.strokes, open.docPath, open.blockHash).length === 0 &&
+      draftsFor(s.drafts, open.docPath, open.blockHash).length === 0,
+  );
 
   // In a share (but not on a draw board), the pointer, undo and clear go to the others;
   // the host also says which canvas it has open.
@@ -139,7 +146,7 @@ export function StageCanvas({
   }, [open.viewer, embedded]);
   useEffect(() => setT(viewport.get()), [viewport]);
 
-  // Keys: Escape closes, 1 and 2 pick a tool, and holding space borrows the hand
+  // Keys: Escape closes, 1 to 5 pick a tool, and holding space borrows the hand
   // (release returns the previous tool). While open, keep the document from scrolling.
   useEffect(() => {
     const canDraw = open.viewer.stage?.draw === true;
@@ -161,6 +168,9 @@ export function StageCanvas({
       if (!close && (typing(e.target) || useStage.getState().open)) return;
       if (e.key === '1') return pick('hand');
       if (e.key === '2' && canDraw) return pick('pencil');
+      if (e.key === '3' && canDraw) return pick('rect');
+      if (e.key === '4' && canDraw) return pick('ellipse');
+      if (e.key === '5' && canDraw) return pick('arrow');
       if (e.key === ' ') {
         e.preventDefault();
         if (e.repeat) return;
@@ -353,12 +363,13 @@ export function StageCanvas({
     if (e.button !== 0) return;
     e.preventDefault(); // no text selection or image drag under a stroke or a pan
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-    if (tool === 'pencil' && open.viewer.stage?.draw) return drawing.start(contentPoint(e));
+    if (tool !== 'hand' && open.viewer.stage?.draw)
+      return drawing.start(contentPoint(e), isShape(tool) ? tool : undefined);
     if (tool === 'hand') drag.current = { x: e.clientX, y: e.clientY };
   };
   const onPointerMove = (e: ReactPointerEvent) => {
     sendPointer(e);
-    if (tool === 'pencil') return drawing.move(contentPoint(e));
+    if (tool !== 'hand') return drawing.move(contentPoint(e));
     if (!drag.current) return;
     viewport.panBy(e.clientX - drag.current.x, e.clientY - drag.current.y);
     drag.current = { x: e.clientX, y: e.clientY };
@@ -384,8 +395,19 @@ export function StageCanvas({
     if (!view) return;
     viewport.zoomAt({ x: view.clientWidth / 2, y: view.clientHeight / 2 }, factor);
   };
+  // A sheet in a document is the canvas and its controls together: the pointer going from
+  // one to the other has not left it, so the tools stay as they are (and one picked on the
+  // controls is still picked back on the canvas). Only leaving both gives them back.
+  const leftSheet = (e: ReactPointerEvent) => {
+    const to = e.relatedTarget;
+    const block = viewRef.current?.parentElement;
+    if (to instanceof Node && block?.contains(to)) return;
+    giveBack();
+  };
   const toolbox = (
     <Toolbox
+      onPointerEnter={embedded ? borrow : undefined}
+      onPointerLeave={embedded ? leftSheet : undefined}
       canDraw={canDraw}
       onZoom={centerZoom}
       onFit={fit}
@@ -408,7 +430,7 @@ export function StageCanvas({
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onPointerEnter={embedded ? borrow : undefined}
-        onPointerLeave={embedded ? giveBack : pointerGone}
+        onPointerLeave={embedded ? leftSheet : pointerGone}
         onDoubleClick={actualSize}
       >
         <div
@@ -425,6 +447,13 @@ export function StageCanvas({
             <PeerDots docPath={open.docPath} blockHash={open.blockHash} scale={t.scale} />
           )}
         </div>
+        {/* Over the view, not on the layer: it neither zooms nor comes out in a copy. */}
+        {viewer.stage?.sheet && blank && !drawing.current && (
+          <div className="leaf-draw-hint">
+            <strong>Draw here</strong>
+            <span>The pencil, shapes and colors are in the bar above</span>
+          </div>
+        )}
       </div>
       {toolsSlot ? createPortal(toolbox, toolsSlot) : toolbox}
     </>

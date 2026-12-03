@@ -326,6 +326,7 @@ html[data-resizing] .leaf-resizer::after {
 /* Whole files other than markdown fill the column like an editor. */
 .leaf-main-inner[data-viewer='code'],
 .leaf-main-inner[data-viewer='mermaid'],
+.leaf-main-inner[data-viewer='steps'],
 .leaf-main-inner[data-viewer='plantuml'],
 .leaf-main-inner[data-viewer='excalidraw'],
 .leaf-main-inner[data-viewer='draw'],
@@ -2121,7 +2122,10 @@ a.leaf-pill:hover {
 .leaf-stage-tool-hand:active {
   cursor: grabbing;
 }
-.leaf-stage-tool-pencil {
+.leaf-stage-tool-pencil,
+.leaf-stage-tool-rect,
+.leaf-stage-tool-ellipse,
+.leaf-stage-tool-arrow {
   cursor: crosshair;
 }
 .leaf-stage-layer {
@@ -2201,10 +2205,14 @@ a.leaf-pill:hover {
   stroke-linejoin: round;
 }
 .leaf-toolbox {
+  /* Along the top, under the title bar, where a file's own tools are. Centered on a whole
+     pixel: a half-pixel shift blurs the icons. */
   position: absolute;
+  top: 52px;
   left: 50%;
-  bottom: 16px;
   transform: translateX(-50%);
+  left: round(down, 50%, 1px);
+  transform: translateX(round(down, -50%, 1px));
   display: flex;
   align-items: center;
   gap: 2px;
@@ -2375,6 +2383,7 @@ html[data-connection='lost'] .leaf-math-pending {
 /* Diagrams sit straight on the page (Mermaid's label boxes and PlantUML's transparent
    output look patchy on a tinted block), centered. */
 .leaf-frame[data-viewer='mermaid'],
+.leaf-frame[data-viewer='steps'],
 .leaf-frame[data-viewer='plantuml'],
 .leaf-frame[data-viewer='excalidraw'],
 .leaf-frame[data-viewer='image'] {
@@ -3499,8 +3508,33 @@ html[data-resizing] .leaf-blame-resizer::after {
   flex: 1;
   background: var(--leaf-doc-bg);
 }
+/* A blank sheet says it can be drawn on; the first press takes the words away. */
+.leaf-draw-hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 4px;
+  text-align: center;
+  pointer-events: none;
+  color: var(--leaf-text-2);
+  font: 13px var(--leaf-font-ui);
+  opacity: 0.8;
+}
+.leaf-draw-hint strong {
+  font-size: 17px;
+  font-weight: 600;
+}
+/* The drawing's tools have the top of the block, so the block's own go to its foot. */
+.leaf-frame[data-viewer='draw'] .leaf-block-tools {
+  top: auto;
+  bottom: 8px;
+}
 .leaf-draw-block .leaf-toolbox {
-  bottom: 10px;
+  /* A sheet in a document has no title bar over its tools, and sits in the page: under
+     the zoomed view when one is open, never showing through it. */
+  top: 10px;
+  z-index: 2;
   max-width: calc(100% - 16px);
   overflow-x: auto;
 }

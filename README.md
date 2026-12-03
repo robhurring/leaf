@@ -249,6 +249,7 @@ Each pane runs in a sandboxed frame: it can't reach leaf, your files, or the net
 | `⌘,`            | Settings                                      |
 | `n` `t`         | number the headings, switch light and dark    |
 | `1` `2` `space` | in a zoom-in: hand, pencil, hold for the hand |
+| `3` `4` `5`     | in a zoom-in: rectangle, ellipse, arrow       |
 | `esc`           | close whatever is open                        |
 
 ## Reading with others

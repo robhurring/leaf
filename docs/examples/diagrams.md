@@ -151,6 +151,91 @@ flowchart LR
   A --> B --> --> C
 ```
 
+## Interactive Mermaid
+
+A ` ```imermaid ` block is a Mermaid diagram with a list of steps beside it: each step is a caption and the pieces that arrive with it. Click near a diagram's left or right border to step back or on, or use the arrows under it; once you have clicked it, the left and right arrow keys step too. Clicking a box goes to the step that brings it. (A spike.)
+
+### One, two, three
+
+The smallest one: three boxes, three steps. An arrow arrives on its own once both of its ends are showing.
+
+```imermaid
+mermaid: |
+  flowchart LR
+    app[iOS app] -->|POST /session| server[Public server]
+    server -->|connect_call| worker[Worker]
+steps:
+  - The phone opens the app.: [app]
+  - It asks the public server for a session.: [server]
+  - The server hands the call to a worker on your machine.: [worker]
+```
+
+### A request, end to end
+
+A step can bring several pieces, name an arrow to give it a step of its own, light a group, and come back to a piece it showed before. A caption is a line of markdown, so it can have **emphasis**, `code` and links.
+
+```imermaid
+mermaid: |
+  flowchart TD
+    browser[Browser]
+    subgraph edge[Edge]
+      cdn[CDN]
+      lb[Load balancer]
+    end
+    subgraph app[Application]
+      api[API server]
+      cache[(Cache)]
+      db[(Database)]
+    end
+    browser -->|GET /orders/42| cdn
+    cdn -->|miss| lb
+    lb -->|picks a server| api
+    api -->|lookup| cache
+    api -->|query| db
+    db -->|rows| api
+    api -->|200 JSON| browser
+steps:
+  - Someone opens a page, and the browser asks for an order.: [browser]
+  - The request lands at the **edge** first, on the nearest CDN node.: [edge, cdn]
+  - The CDN has no copy of it, so it passes the request inward.: [lb]
+  - The load balancer picks a healthy server.: [app, api]
+  - The server checks its cache before doing any real work, under the key `order-42`.: [cache]
+  - Nothing there either, so it asks the database.: [api -> db, db]
+  - The rows come back to the server.: [db -> api, api]
+  - And the answer goes out to the browser, a `200` with the order as JSON.: [api -> browser, browser]
+```
+
+### A conversation
+
+With no steps written, the arrows are the steps, in the order they were written, and each one's label is its caption. That suits a sequence diagram, which is already in order.
+
+```imermaid
+mermaid: |
+  sequenceDiagram
+    participant A as App
+    participant S as Server
+    participant W as Worker
+    A->>S: The app asks for a session
+    S-->>A: The server answers with a token
+    S->>W: The server connects the call to a worker
+    W-->>S: The worker says it is ready
+    S-->>A: The app is told to start talking
+```
+
+### A step that names something missing
+
+A name the diagram does not have is said under it, not lost.
+
+```imermaid
+mermaid: |
+  flowchart LR
+    a[Draft] --> b[Review] --> c[Ship]
+steps:
+  - Write it.: [a]
+  - Someone reads it.: [b, reviewer]
+  - Out it goes.: [c]
+```
+
 ## PlantUML
 
 Renders when `PLANTUML_URL` is set (for example `https://www.plantuml.com/plantuml`); otherwise the source shows with a hint.
@@ -244,7 +329,7 @@ A hand-drawn sketch of the pieces, exported straight from the scene JSON:
 
 ## Drawing
 
-A ` ```draw ` block is a blank sheet with the same tools as a diagram's zoomed view, along its foot: the hand to move around, the pencil, zoom, ink colors and brush sizes, **sticky ink** (off, strokes fade away), **undo** (or <kbd>⌘Z</kbd>), and **clear**. **Copy as image** and **Download SVG** keep what you drew. Scrolling over the sheet scrolls the page; pinch to zoom. Drawings last until you close leaf; nothing is written to the file.
+A ` ```draw ` block is a blank sheet with the same tools as a diagram's zoomed view, along its top: the hand to move around, the pencil, a rectangle, an ellipse and an arrow to drag out, zoom, ink colors and brush sizes, **sticky ink** (off, strokes fade away), **undo** (or <kbd>⌘Z</kbd>), and **clear**. **Copy as image** and **Download SVG** keep what you drew. Scrolling over the sheet scrolls the page; pinch to zoom. Drawings last until you close leaf; nothing is written to the file.
 
 ```draw
 size: 800x360
@@ -255,4 +340,4 @@ A scratch pad for this page.
 
 ## Standalone files
 
-The same viewers open files on their own: [flow.mmd](./diagrams/flow.mmd), [sequence.puml](./diagrams/sequence.puml), and [sketch.excalidraw](./diagrams/sketch.excalidraw), each ready to pan, zoom, and draw on. [whiteboard.draw](./diagrams/whiteboard.draw) is a sheet that fills the window, with its tools in the file toolbar. Every diagram's tools end with **Copy as image** and **Download SVG**, and both include what you drew on it.
+The same viewers open files on their own: [flow.mmd](./diagrams/flow.mmd), [sequence.puml](./diagrams/sequence.puml), and [sketch.excalidraw](./diagrams/sketch.excalidraw), each ready to pan, zoom, and draw on. [interactive.immd](./diagrams/interactive.immd) is a stepped diagram as a file. [whiteboard.draw](./diagrams/whiteboard.draw) is a sheet that fills the window, with its tools in the file toolbar. Every diagram's tools end with **Copy as image** and **Download SVG**, and both include what you drew on it.

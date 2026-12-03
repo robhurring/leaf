@@ -153,6 +153,51 @@ describe('drawing', () => {
     expect(useStage.getState()).toMatchObject({ tool: 'hand', sticky: false });
   });
 
+  it('a sheet in a document keeps its tools while the pointer is on its controls', async () => {
+    const el = registries.blocks
+      .resolve('draw')!
+      .render('', '', { docPath: 'doc.md', config: {} }) as ReactElement;
+    render(el);
+    const toolbox = await screen.findByRole('toolbar', { name: 'Stage tools' });
+    const sheet = screen.getByTestId('stage-viewport');
+    fireEvent.pointerEnter(sheet);
+    expect(useStage.getState()).toMatchObject({ tool: 'pencil', sticky: true });
+    // Off the sheet and onto its controls: still the sheet's, nothing flips to the hand.
+    fireEvent.pointerLeave(sheet, { relatedTarget: toolbox });
+    fireEvent.pointerEnter(toolbox, { relatedTarget: sheet });
+    expect(useStage.getState()).toMatchObject({ tool: 'pencil', sticky: true });
+    // A tool picked there is the tool back on the sheet, not the pencil again.
+    fireEvent.click(within(toolbox).getByRole('button', { name: 'Rectangle' }));
+    fireEvent.pointerLeave(toolbox, { relatedTarget: sheet });
+    fireEvent.pointerEnter(sheet, { relatedTarget: toolbox });
+    expect(useStage.getState()).toMatchObject({ tool: 'rect', sticky: true });
+    // Off the block altogether, from its controls: what was there before comes back.
+    fireEvent.pointerEnter(toolbox, { relatedTarget: sheet });
+    fireEvent.pointerLeave(toolbox, { relatedTarget: document.body });
+    expect(useStage.getState()).toMatchObject({ tool: 'hand', sticky: false });
+  });
+
+  it('a blank sheet says it can be drawn on, until something is', async () => {
+    const el = registries.blocks
+      .resolve('draw')!
+      .render('', '', { docPath: 'doc.md', config: {} }) as ReactElement;
+    render(el);
+    const toolbox = await screen.findByRole('toolbar', { name: 'Stage tools' });
+    const sheet = screen.getByTestId('stage-viewport');
+    expect(screen.getByText('Draw here')).toBeTruthy();
+    fireEvent.pointerEnter(sheet);
+    // Gone from the first press, not only once the stroke is kept.
+    fireEvent.pointerDown(sheet, { clientX: 10, clientY: 10, button: 0, pointerId: 1 });
+    expect(screen.queryByText('Draw here')).toBeNull();
+    fireEvent.pointerMove(sheet, { clientX: 40, clientY: 30, pointerId: 1 });
+    fireEvent.pointerUp(sheet, { pointerId: 1 });
+    expect(count()).toBe(1);
+    expect(screen.queryByText('Draw here')).toBeNull();
+    // Blank again, it says so again.
+    fireEvent.click(within(toolbox).getByRole('button', { name: 'Clear drawings' }));
+    expect(screen.getByText('Draw here')).toBeTruthy();
+  });
+
   it('a .draw file has the Stage tools in the file toolbar and no source view', async () => {
     const f: FileMessage = {
       type: 'file',

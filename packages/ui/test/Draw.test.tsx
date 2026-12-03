@@ -116,4 +116,54 @@ describe('drawing on the Stage', () => {
     fireEvent.click(screen.getByLabelText('Clear drawings'));
     expect(useAnnotations.getState().strokes).toHaveLength(0);
   });
+
+  it('a rectangle drag adds one stroke, the box from the press to the release', () => {
+    render(<Stage />);
+    const viewport = openStage();
+    fireEvent.click(screen.getByLabelText('Rectangle'));
+    expect(useStage.getState().tool).toBe('rect');
+    drawOne(viewport);
+    const strokes = useAnnotations.getState().strokes;
+    expect(strokes).toHaveLength(1);
+    expect(strokes[0]!.points).toEqual([
+      [20, 20],
+      [60, 20],
+      [60, 60],
+      [20, 60],
+      [20, 20],
+    ]);
+    expect(strokes[0]).toMatchObject({ color: 'blue', sticky: false });
+  });
+
+  it('the shape shows while it is dragged', () => {
+    render(<Stage />);
+    const viewport = openStage();
+    fireEvent.click(screen.getByLabelText('Ellipse'));
+    fireEvent.pointerDown(viewport, { clientX: 20, clientY: 20, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(viewport, { clientX: 80, clientY: 50, pointerId: 1 });
+    const live = document.querySelector('.leaf-ink-live');
+    expect(live?.getAttribute('d')?.split('L').length).toBeGreaterThan(24);
+    fireEvent.pointerUp(viewport, { pointerId: 1 });
+    expect(useAnnotations.getState().strokes).toHaveLength(1);
+  });
+
+  it('an arrow press with no drag adds nothing', () => {
+    render(<Stage />);
+    const viewport = openStage();
+    fireEvent.click(screen.getByLabelText('Arrow'));
+    fireEvent.pointerDown(viewport, { clientX: 20, clientY: 20, button: 0, pointerId: 1 });
+    fireEvent.pointerUp(viewport, { pointerId: 1 });
+    expect(useAnnotations.getState().strokes).toHaveLength(0);
+  });
+
+  it('3, 4 and 5 pick the rectangle, the ellipse and the arrow', () => {
+    render(<Stage />);
+    openStage();
+    fireEvent.keyDown(window, { key: '3' });
+    expect(useStage.getState().tool).toBe('rect');
+    fireEvent.keyDown(window, { key: '4' });
+    expect(useStage.getState().tool).toBe('ellipse');
+    fireEvent.keyDown(window, { key: '5' });
+    expect(useStage.getState().tool).toBe('arrow');
+  });
 });

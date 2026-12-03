@@ -14,6 +14,7 @@ import {
 import { BRUSH_WIDTHS, INK_COLORS, useStage } from '../store/stage.js';
 import { useDocuments } from '../store/documents.js';
 import { liveRole } from '../share/live.js';
+import { shapePoints, type Shape } from './shapes.js';
 
 export type ContentPoint = [number, number];
 
@@ -29,6 +30,10 @@ export function useDrawing(docPath: string, blockHash: string, share = false) {
   const [current, setCurrent] = useState<ContentPoint[] | null>(null);
   const live = useRef<ContentPoint[] | null>(null);
   const id = useRef('');
+  // A shape in progress: what it is and where the press was. Its outline is made again
+  // from there on every move, so it is not streamed point by point as a pencil line is;
+  // the others see it whole when it is let go.
+  const shape = useRef<{ kind: Shape; from: ContentPoint } | null>(null);
   // Points not yet streamed, the time of the last frame, and a timer for a pause mid-stroke.
   const pending = useRef<ContentPoint[]>([]);
   const lastFrame = useRef(0);
@@ -62,16 +67,21 @@ export function useDrawing(docPath: string, blockHash: string, share = false) {
   };
   useEffect(() => stopStreaming, []);
 
-  const start = (p: ContentPoint) => {
+  const start = (p: ContentPoint, kind?: Shape) => {
     live.current = [[round(p[0]), round(p[1])]];
+    shape.current = kind ? { kind, from: live.current[0]! } : null;
     setCurrent(live.current);
     id.current = newId();
-    pending.current = streaming() ? [...live.current] : [];
+    pending.current = !kind && streaming() ? [...live.current] : [];
     lastFrame.current = 0;
   };
   const move = (p: ContentPoint) => {
     if (!live.current) return;
     const point: ContentPoint = [round(p[0]), round(p[1])];
+    if (shape.current) {
+      live.current = shapePoints(shape.current.kind, shape.current.from, point);
+      return setCurrent(live.current);
+    }
     live.current = [...live.current, point];
     setCurrent(live.current);
     if (!streaming()) return;
@@ -84,6 +94,7 @@ export function useDrawing(docPath: string, blockHash: string, share = false) {
   const end = () => {
     const points = live.current;
     live.current = null;
+    shape.current = null;
     setCurrent(null);
     stopStreaming();
     if (!points || points.length < 2) return;
