@@ -270,6 +270,8 @@ onFrame((t, dt) => {
 
 A block can take clicks and keys too: [Updraft](./animations/updraft.md) is a one-button game and [Seedfall](./animations/seedfall.md) a pachinko-style one, each in a single canvas block.
 
+A game can have the whole window too: [Lanternfall](./animations/lanternfall.sketch) is a `.sketch` file, the same canvas code with no document around it. It is a peg board with levels, bumpers, pegs that split a spark in two, and rows that slide.
+
 ## A deck inside a document
 
 A ` ```marp ` block is a small Marp deck in the page: hover it for previous and next, or open the zoomed view for the whole deck with **Present**.

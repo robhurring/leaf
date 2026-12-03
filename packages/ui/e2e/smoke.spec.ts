@@ -459,6 +459,15 @@ test('charts and maps draw, in documents and as files of their own', async ({ pa
   const pane = page.locator('.leaf-live');
   await expect(pane).toHaveAttribute('data-state', /running|error/, { timeout: 20000 });
   expect((await pane.boundingBox())!.height).toBeGreaterThan(300);
+  // A game that is a file of its own: it runs, takes a click and a key, and keeps running.
+  await page.goto('/animations/lanternfall.sketch');
+  await expect(pane).toHaveAttribute('data-state', 'running', { timeout: 20000 });
+  const board = (await pane.locator('iframe').boundingBox())!;
+  expect(board.height).toBeGreaterThan(300);
+  await page.mouse.click(board.x + board.width / 2, board.y + board.height / 2);
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(1500);
+  await expect(pane).toHaveAttribute('data-state', 'running');
   expect(errors).toEqual([]);
 });
 

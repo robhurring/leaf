@@ -27,7 +27,7 @@ Each of these opens on its own, filling the window:
 - [offices.geojson](./maps/offices.geojson), [datacenters.topojson](./maps/datacenters.topojson): maps.
 - [sales.ipynb](./notebooks/sales.ipynb): a Jupyter notebook.
 - [launch.marp](./slides/launch.marp): a deck on its own, with speaker notes.
-- [knot.three](./animations/knot.three): three.js code; [orbits.sketch](./animations/orbits.sketch): canvas code.
+- [knot.three](./animations/knot.three): three.js code; [orbits.sketch](./animations/orbits.sketch): canvas code; [lanternfall.sketch](./animations/lanternfall.sketch): a peg-board game that fills the window.
 - [flow.mmd](./diagrams/flow.mmd), [sequence.puml](./diagrams/sequence.puml), [sketch.excalidraw](./diagrams/sketch.excalidraw): diagrams.
 
 ## Other files

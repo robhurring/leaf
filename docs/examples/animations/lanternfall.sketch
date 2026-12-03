@@ -1,0 +1,444 @@
+// Lanternfall: a peg-board game that fills the window. Move the kite with the mouse (or
+// ← and →) and click or press space to let a spark go. It bounces down through the pegs
+// into a lantern; a spark pays its lantern's number times the pegs it lit on the way.
+// Reach the level's goal before the sparks run out: sparks you save pay a bonus.
+//
+// A .sketch file: canvas, ctx, width, height, theme, and onFrame are ready to use.
+
+// The board is drawn 600 by 900 and scaled to fit the window.
+const W = 600;
+const H = 900;
+const R = 7; // a spark's radius
+const GRAVITY = 0.0012; // px per ms²
+const BOUNCE = 0.6;
+const LANTERNS = [8, 4, 2, 1, 1, 1, 2, 4, 8]; // what each pays, left to right
+const LANTERN_TOP = 800;
+const KITE_Y = 120;
+const SPARKS = 12;
+const SAVED = 25; // points for each spark not needed
+const MOST = 40; // sparks in the air at once
+
+// Each level adds one kind of peg; after the last, every level has them all and a higher goal.
+const LEVELS = [
+  { name: 'Still air', goal: 400 },
+  { name: 'Bumpers', goal: 600, bumpers: true },
+  { name: 'Splitters', goal: 950, bumpers: true, splitters: true },
+  { name: 'Crosswind', goal: 1050, bumpers: true, splitters: true, moving: true },
+];
+const specOf = (n) =>
+  LEVELS[n] ?? {
+    name: 'Gusts',
+    goal: 1050 + (n - LEVELS.length + 1) * 60,
+    bumpers: true,
+    splitters: true,
+    moving: true,
+    gaps: true,
+  };
+
+const WORTH = { peg: 1, bumper: 3, splitter: 2, post: 0 };
+const lanternWidth = W / LANTERNS.length;
+
+let level = 0;
+let spec, pegs, sparks, left, score, lucky, luckyFor, popups, rings;
+let banked = 0; // points from levels already cleared
+let best = 0;
+let bonus = 0;
+let state = 'play'; // 'play', 'cleared' or 'failed'
+let aim = W / 2;
+let dropped = false; // the hint shows until the first spark
+let clock = 0;
+
+function build() {
+  spec = specOf(level);
+  pegs = [];
+  for (let r = 0; r < 11; r++) {
+    const odd = r % 2 === 1;
+    // A moving row slides side to side; two of them slide against each other.
+    const sway = spec.moving && (r === 3 || r === 7) ? (r === 3 ? 1 : -1) : 0;
+    for (let i = 0; i < (odd ? 12 : 11); i++) {
+      const x = (odd ? 25 : 50) + i * 50;
+      let kind = 'peg';
+      if (spec.bumpers && (r === 2 || r === 6 || r === 9) && i % 3 === 1) kind = 'bumper';
+      if (spec.splitters && (r === 1 || r === 5) && i % 4 === 2) kind = 'splitter';
+      if (spec.gaps && kind === 'peg' && r > 0 && Math.random() < 0.08) continue;
+      pegs.push({ x, home: x, y: 190 + r * 53, r: kind === 'bumper' ? 10 : 7, kind, sway, glow: 0, rest: 0 });
+    }
+  }
+  // A post on each wall between two lanterns.
+  for (let i = 1; i < LANTERNS.length; i++)
+    pegs.push({ x: i * lanternWidth, home: i * lanternWidth, y: LANTERN_TOP, r: 4, kind: 'post', sway: 0, glow: 0, rest: 0 });
+}
+
+function start() {
+  build();
+  sparks = [];
+  popups = [];
+  rings = [];
+  left = SPARKS;
+  score = 0;
+  bonus = 0;
+  lucky = Math.floor(Math.random() * LANTERNS.length);
+  luckyFor = 6000;
+  state = 'play';
+}
+
+// A click or space: a spark in play, the next level once one is cleared, the same one again if not.
+function act() {
+  if (state === 'cleared') {
+    level++;
+    start();
+  } else if (state === 'failed') {
+    start();
+  } else if (left > 0 && score < spec.goal && sparks.length < MOST) {
+    left--;
+    dropped = true;
+    sparks.push({ x: aim, y: KITE_Y + 22, vx: (Math.random() - 0.5) * 0.05, vy: 0, lit: 0, seen: new Set(), split: false, age: 0, trail: [] });
+  }
+}
+
+const view = () => {
+  // In a narrow window the pane's own buttons sit over the bottom left corner: leave them a strip.
+  const beside = (width - (W * Math.min(width / W, height / H))) / 2;
+  const strip = beside < 140 ? 48 : 0;
+  const s = Math.min(width / W, (height - strip) / H);
+  return { s, x: (width - W * s) / 2, y: (height - strip - H * s) / 2 };
+};
+const aimAt = (e) => {
+  const box = canvas.getBoundingClientRect();
+  const v = view();
+  aim = Math.max(20, Math.min(W - 20, (e.clientX - box.left - v.x) / v.s));
+};
+canvas.addEventListener('pointermove', aimAt);
+canvas.addEventListener('pointerdown', (e) => {
+  focus();
+  aimAt(e);
+  act();
+});
+addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft') aim = Math.max(20, aim - 20);
+  else if (e.key === 'ArrowRight') aim = Math.min(W - 20, aim + 20);
+  else if (e.key === ' ' || e.key === 'Enter') act();
+  else return;
+  e.preventDefault();
+});
+
+function land(spark) {
+  const i = Math.max(0, Math.min(LANTERNS.length - 1, Math.floor(spark.x / lanternWidth)));
+  const points = LANTERNS[i] * Math.max(1, spark.lit) * (i === lucky ? 2 : 1);
+  score += points;
+  best = Math.max(best, banked + score);
+  popups.push({ text: `+${points}`, x: (i + 0.5) * lanternWidth, y: LANTERN_TOP - 14, age: 0, gold: i === lucky });
+  spark.landed = true;
+}
+
+function fall(spark, dt, born) {
+  spark.age += dt;
+  spark.vy += GRAVITY * dt;
+  spark.x += spark.vx * dt;
+  spark.y += spark.vy * dt;
+  if (spark.x < R) (spark.x = R), (spark.vx = Math.abs(spark.vx) * BOUNCE);
+  if (spark.x > W - R) (spark.x = W - R), (spark.vx = -Math.abs(spark.vx) * BOUNCE);
+  for (const p of pegs) {
+    const dx = spark.x - p.x;
+    const dy = spark.y - p.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist >= R + p.r || dist === 0) continue;
+    // Push out, then reflect the velocity off the peg, losing some speed.
+    const nx = dx / dist;
+    const ny = dy / dist;
+    spark.x = p.x + nx * (R + p.r);
+    spark.y = p.y + ny * (R + p.r);
+    const along = spark.vx * nx + spark.vy * ny;
+    const spring = p.kind === 'bumper' ? 1.1 : BOUNCE;
+    if (along < 0) {
+      spark.vx -= (1 + spring) * along * nx;
+      spark.vy -= (1 + spring) * along * ny;
+      spark.vx += (Math.random() - 0.5) * 0.02;
+    }
+    if (p.kind === 'bumper') {
+      // A bumper always kicks, however gently it was touched.
+      const out = spark.vx * nx + spark.vy * ny;
+      if (out < 0.4) (spark.vx += (0.4 - out) * nx), (spark.vy += (0.4 - out) * ny);
+    }
+    if (p.kind !== 'post') p.glow = 1;
+    if (!spark.seen.has(p)) {
+      spark.seen.add(p);
+      spark.lit += WORTH[p.kind];
+      if (p.kind !== 'post') rings.push({ x: p.x, y: p.y, age: 0, kind: p.kind });
+    }
+    // A splitter makes two of a spark, once for each spark, then rests a moment.
+    if (p.kind === 'splitter' && p.rest <= 0 && !spark.split && sparks.length + born.length < MOST) {
+      p.rest = 1500;
+      spark.split = true;
+      spark.vx = 0.16;
+      spark.vy = -0.12;
+      born.push({ ...spark, vx: -0.16, seen: new Set(spark.seen), trail: [] });
+    }
+  }
+  // In a lantern, or wedged somewhere for far too long.
+  if (spark.y > LANTERN_TOP + 34 || spark.age > 20000) land(spark);
+}
+
+function step(dt) {
+  clock += dt;
+  for (const p of pegs) {
+    p.glow = Math.max(0, p.glow - dt / 1200);
+    p.rest = Math.max(0, p.rest - dt);
+    if (p.sway) p.x = p.home + p.sway * 16 * Math.sin(clock / 900);
+  }
+  const born = [];
+  for (const spark of sparks) fall(spark, dt, born);
+  sparks = sparks.filter((s) => !s.landed).concat(born);
+  if (state !== 'play') return;
+  // The lucky lantern pays double, and moves on every few seconds.
+  if ((luckyFor -= dt) <= 0) {
+    lucky = (lucky + 1 + Math.floor(Math.random() * (LANTERNS.length - 1))) % LANTERNS.length;
+    luckyFor = 6000;
+  }
+  if (sparks.length > 0) return;
+  if (score >= spec.goal) {
+    bonus = left * SAVED;
+    banked += score + bonus;
+    best = Math.max(best, banked);
+    state = 'cleared';
+  } else if (left === 0) {
+    state = 'failed';
+  }
+}
+
+// ---- drawing ----
+
+const AMBER = '#d29922';
+const CORAL = '#e5484d';
+const VIOLET = '#8e4ec6';
+const GREEN = '#30a46c';
+
+function rounded(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function text(str, x, y, font, color, align = 'left') {
+  ctx.font = `${font} system-ui, sans-serif`;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.fillText(str, x, y);
+}
+
+function drawPeg(p, dark) {
+  const resting = dark ? '#3d444d' : '#c7ced6';
+  if (p.kind === 'splitter') {
+    // A diamond, dim while it rests.
+    ctx.globalAlpha = p.rest > 0 ? 0.35 : 1;
+    ctx.fillStyle = VIOLET;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - 10);
+    ctx.lineTo(p.x + 10, p.y);
+    ctx.lineTo(p.x, p.y + 10);
+    ctx.lineTo(p.x - 10, p.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    return;
+  }
+  ctx.fillStyle = p.kind === 'bumper' ? CORAL : resting;
+  ctx.beginPath();
+  // A bumper swells as it kicks.
+  ctx.arc(p.x, p.y, p.r + (p.kind === 'bumper' ? p.glow * 3 : 0), 0, Math.PI * 2);
+  ctx.fill();
+  if (p.kind === 'bumper') {
+    ctx.strokeStyle = dark ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.8)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r - 4, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (p.glow > 0) {
+    ctx.globalAlpha = p.glow;
+    ctx.fillStyle = AMBER;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawKite(dark) {
+  // The line a spark starts down.
+  if (state === 'play' && left > 0 && score < spec.goal) {
+    ctx.strokeStyle = dark ? 'rgba(230,237,243,0.22)' : 'rgba(31,35,40,0.2)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([3, 7]);
+    ctx.beginPath();
+    ctx.moveTo(aim, KITE_Y + 30);
+    ctx.lineTo(aim, 182);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  const bob = Math.sin(clock / 500) * 3;
+  ctx.fillStyle = dark ? '#58a6ff' : '#3e82f7';
+  ctx.beginPath();
+  ctx.moveTo(aim, KITE_Y - 26 + bob);
+  ctx.lineTo(aim + 17, KITE_Y - 6 + bob);
+  ctx.lineTo(aim, KITE_Y + 14 + bob);
+  ctx.lineTo(aim - 17, KITE_Y - 6 + bob);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(aim, KITE_Y - 26 + bob);
+  ctx.lineTo(aim, KITE_Y + 14 + bob);
+  ctx.moveTo(aim - 17, KITE_Y - 6 + bob);
+  ctx.lineTo(aim + 17, KITE_Y - 6 + bob);
+  ctx.stroke();
+  // The spark waiting under it.
+  if (state === 'play' && left > 0 && score < spec.goal) {
+    ctx.fillStyle = AMBER;
+    ctx.beginPath();
+    ctx.arc(aim, KITE_Y + 22 + bob, R, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawLanterns(dark, ink) {
+  LANTERNS.forEach((pays, i) => {
+    const x = i * lanternWidth;
+    const isLucky = i === lucky && state === 'play';
+    ctx.fillStyle = isLucky ? AMBER : dark ? '#2a313c' : '#dfe3e8';
+    rounded(x + 5, LANTERN_TOP + 12, lanternWidth - 10, H - LANTERN_TOP - 22, 12);
+    ctx.fill();
+    text(`×${isLucky ? pays * 2 : pays}`, x + lanternWidth / 2, LANTERN_TOP + 56, '700 20px', isLucky ? '#ffffff' : ink, 'center');
+    if (isLucky) text('lucky', x + lanternWidth / 2, LANTERN_TOP + 76, '600 11px', 'rgba(255,255,255,0.9)', 'center');
+  });
+}
+
+function drawHud(ink, muted, dark) {
+  text(`Level ${level + 1}`, 24, 40, '700 22px', ink);
+  text(spec.name, 24, 62, '14px', muted);
+  text(`${banked + (state === 'play' ? score : 0)}`, W - 24, 40, '700 22px', ink, 'right');
+  text(`best ${best}`, W - 24, 62, '14px', muted, 'right');
+  // How far along the goal this level is.
+  const done = Math.min(1, score / spec.goal);
+  ctx.fillStyle = dark ? 'rgba(230,237,243,0.12)' : 'rgba(31,35,40,0.1)';
+  rounded(170, 26, 260, 10, 5);
+  ctx.fill();
+  if (done > 0) {
+    ctx.fillStyle = done >= 1 ? GREEN : AMBER;
+    rounded(170, 26, Math.max(10, 260 * done), 10, 5);
+    ctx.fill();
+  }
+  text(`${Math.min(score, 99999)} of ${spec.goal}`, 300, 56, '13px', muted, 'center');
+  // The sparks still to drop.
+  for (let i = 0; i < SPARKS; i++) {
+    ctx.fillStyle = i < left ? AMBER : dark ? 'rgba(230,237,243,0.14)' : 'rgba(31,35,40,0.12)';
+    ctx.beginPath();
+    ctx.arc(300 - (SPARKS - 1) * 7 + i * 14, 74, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawCard(title, line, prompt, ink, muted, dark) {
+  ctx.fillStyle = dark ? 'rgba(22,27,34,0.94)' : 'rgba(255,255,255,0.95)';
+  ctx.strokeStyle = dark ? 'rgba(230,237,243,0.16)' : 'rgba(31,35,40,0.14)';
+  ctx.lineWidth = 1;
+  rounded(110, 360, 380, 170, 16);
+  ctx.fill();
+  ctx.stroke();
+  text(title, 300, 412, '700 26px', ink, 'center');
+  text(line, 300, 446, '15px', muted, 'center');
+  text(prompt, 300, 494, '600 15px', AMBER, 'center');
+}
+
+start();
+onFrame((t, frameDt) => {
+  const dark = theme === 'dark';
+  const ink = dark ? '#e6edf3' : '#1f2328';
+  const muted = dark ? '#9198a1' : '#59636e';
+  // Small steps, so a fast spark never skips through a peg.
+  let dt = Math.min(frameDt, 40);
+  while (dt > 0) {
+    const s = Math.min(dt, 4);
+    step(s);
+    dt -= s;
+  }
+  for (const spark of sparks) {
+    spark.trail.push({ x: spark.x, y: spark.y });
+    if (spark.trail.length > 8) spark.trail.shift();
+  }
+
+  ctx.clearRect(0, 0, width, height);
+  const v = view();
+  ctx.save();
+  ctx.translate(v.x, v.y);
+  ctx.scale(v.s, v.s);
+
+  // The board.
+  ctx.fillStyle = dark ? 'rgba(230,237,243,0.04)' : 'rgba(31,35,40,0.035)';
+  rounded(0, 0, W, H, 18);
+  ctx.fill();
+  ctx.save();
+  rounded(0, 0, W, H, 18);
+  ctx.clip();
+
+  drawHud(ink, muted, dark);
+  drawLanterns(dark, ink);
+  for (const p of pegs) drawPeg(p, dark);
+
+  rings = rings.filter((r) => (r.age += frameDt) < 400);
+  for (const r of rings) {
+    ctx.globalAlpha = 1 - r.age / 400;
+    ctx.strokeStyle = r.kind === 'bumper' ? CORAL : r.kind === 'splitter' ? VIOLET : AMBER;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, 9 + r.age / 22, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // The sparks, each with a short tail.
+  for (const spark of sparks) {
+    spark.trail.forEach((p, i) => {
+      ctx.globalAlpha = ((i + 1) / spark.trail.length) * 0.3;
+      ctx.fillStyle = AMBER;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, R * ((i + 1) / spark.trail.length), 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = AMBER;
+    ctx.beginPath();
+    ctx.arc(spark.x, spark.y, R, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffe9a8';
+    ctx.beginPath();
+    ctx.arc(spark.x - 2, spark.y - 2, R * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  drawKite(dark);
+
+  popups = popups.filter((u) => (u.age += frameDt) < 1000);
+  for (const u of popups) {
+    ctx.globalAlpha = 1 - u.age / 1000;
+    text(u.text, u.x, u.y - u.age / 28, '700 20px', u.gold ? AMBER : ink, 'center');
+  }
+  ctx.globalAlpha = 1;
+
+  if (!dropped) text('Move the kite, then click to drop a spark', 300, 160, '14px', muted, 'center');
+  if (state === 'cleared')
+    drawCard(
+      `Level ${level + 1} cleared`,
+      bonus ? `${score} points, and ${bonus} for ${left} ${left === 1 ? 'spark' : 'sparks'} saved` : `${score} points`,
+      `Click for level ${level + 2}`,
+      ink,
+      muted,
+      dark,
+    );
+  if (state === 'failed') drawCard('Out of sparks', `${score} of ${spec.goal}`, 'Click to try the level again', ink, muted, dark);
+
+  ctx.restore();
+  ctx.restore();
+});
