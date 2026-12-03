@@ -35,6 +35,10 @@ const IGNORED = [
   // live panes test).
   /Error creating WebGL context/,
   /WebGL context could not be created/,
+  // A test that goes to the next page while leaf is asking its server's /healthz cuts the
+  // request off, and WebKit logs that as an error. The request is to leaf's own origin, so
+  // these words can't be a real cross-origin refusal.
+  /\/healthz due to access control checks/,
 ];
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
