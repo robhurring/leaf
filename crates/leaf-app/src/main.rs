@@ -206,6 +206,43 @@ fn launch_app(config: &Config, argv: &[String], link: Option<&str>) -> i32 {
     }
 }
 
+/// AppKit aborts during NSApplication initialization if the caller's sandbox
+/// denies Launch Services registration. Check before detaching so the terminal
+/// gets the error, and before foreground launches that skip the parent.
+#[cfg(target_os = "macos")]
+fn launch_services_denied() -> bool {
+    use libc::{kern_return_t, mach_port_t};
+
+    // <servers/bootstrap.h>
+    const BOOTSTRAP_NOT_PRIVILEGED: kern_return_t = 1100;
+    unsafe extern "C" {
+        static bootstrap_port: mach_port_t;
+        static mach_task_self_: mach_port_t;
+        fn bootstrap_look_up(
+            bootstrap: mach_port_t,
+            name: *const libc::c_char,
+            port: *mut mach_port_t,
+        ) -> kern_return_t;
+        fn mach_port_deallocate(task: mach_port_t, port: mach_port_t) -> kern_return_t;
+    }
+
+    let mut port = 0;
+    // SAFETY: the name is NUL-terminated and the output lives through the call.
+    // A successful lookup gives us one send right, released here.
+    unsafe {
+        let status = bootstrap_look_up(
+            bootstrap_port,
+            c"com.apple.coreservices.launchservicesd".as_ptr(),
+            &mut port,
+        );
+        if status == 0 {
+            mach_port_deallocate(mach_task_self_, port);
+        }
+        // Let AppKit handle other results, including a changed service name.
+        status == BOOTSTRAP_NOT_PRIVILEGED
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let mut argv: Vec<String> = std::env::args()
@@ -225,16 +262,20 @@ async fn main() {
         argv.remove(0);
     }
     // `leaf leaf://open/…`: the link stands in for the path; the app gets the link itself.
-    let link = match leaf_app::launch::link_in_argv(&argv) {
-        Some(i) => {
-            let url = argv.remove(i);
+    let mut link = None;
+    let mut browser_route = None;
+    if let Some(i) = leaf_app::launch::link_in_argv(&argv) {
+        let url = argv.remove(i);
+        if url != "leaf://" {
             match leaf_app::launch::parse_deep_link(&url) {
                 Ok(parsed) => {
                     if !as_app {
                         let (source, _) = parsed.opening();
                         argv.insert(i, source.to_string_lossy().into_owned());
                     }
-                    Some((url, parsed))
+                    if parsed.browser || argv.iter().any(|a| a == "--browser") {
+                        browser_route = Some(parsed.route());
+                    }
                 }
                 Err(e) => {
                     eprintln!("leaf: {e}");
@@ -242,14 +283,9 @@ async fn main() {
                 }
             }
         }
-        None => None,
-    };
-    // `leaf open --browser` (or a link that asks for it): a detached server and a tab.
-    let link_browser = link.as_ref().is_some_and(|(_, l)| l.browser);
-    if link_browser {
-        argv.push("--browser".into());
+        link = Some(url);
     }
-    let browser = argv.iter().any(|a| a == "--browser");
+    let browser = browser_route.is_some() || argv.iter().any(|a| a == "--browser");
     argv.retain(|a| a != "--browser");
     let env: HashMap<String, String> = std::env::vars().collect();
     let cwd = std::env::current_dir().unwrap_or_else(|_| "/".into());
@@ -271,7 +307,15 @@ async fn main() {
     };
     use leaf_app::launch::{Route, route};
     let log_flag = sources.log_level == ConfigSource::Flag;
-    let code = match route(config.command, as_app, browser, log_flag) {
+    let route = route(config.command, as_app, browser, log_flag);
+    #[cfg(target_os = "macos")]
+    if matches!(route, Route::LaunchApp | Route::AppForeground) && launch_services_denied() {
+        eprintln!(
+            "leaf: this process cannot access macOS Launch Services. Run leaf from a terminal with desktop access."
+        );
+        std::process::exit(1);
+    }
+    let code = match route {
         Route::Help => {
             print!("{HELP_TEXT}");
             0
@@ -288,10 +332,10 @@ async fn main() {
         Route::Serve => run_server(config, sources).await,
         Route::AppForeground => {
             leaf_app::log::init(config.log_level, config.log_format);
-            app::run(config, link.map(|(url, _)| url), welcome)
+            app::run(config, link, welcome)
         }
-        Route::Browser => run_command(config, sources, argv, link.map(|(_, l)| l.route())).await,
-        Route::LaunchApp => launch_app(&config, &argv, link.as_ref().map(|(url, _)| url.as_str())),
+        Route::Browser => run_command(config, sources, argv, browser_route).await,
+        Route::LaunchApp => launch_app(&config, &argv, link.as_deref()),
     };
     std::process::exit(code);
 }

@@ -107,7 +107,7 @@ leaf open .                # a whole repo, .gitignore respected
 
 ### Links
 
-Other apps can link straight to a document:
+On macOS, `open 'leaf://'` brings the reader forward. On startup it restores your tabs if enabled, or shows the welcome page. Other apps can also link straight to a document.
 
 ```sh
 open 'leaf://open/Users/me/notes/plan.md'                   # an absolute path; ~/notes/plan.md works too
