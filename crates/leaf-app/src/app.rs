@@ -438,6 +438,16 @@ fn on_menu(app: &AppHandle, id: &str) {
 /// forward, and moved to the document), else in a new window. Browser links go to the
 /// command, which knows how to start a server.
 fn open_link(app: &AppHandle, url: &str) {
+    // A bare scheme activates the reader. On a cold launch the welcome
+    // timer below handles the case where no session was restored.
+    if url == "leaf://" {
+        if let Some(window) = tabbed::front_window(app) {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        return;
+    }
     let link = match parse_deep_link(url) {
         Ok(l) => l,
         Err(e) => return tracing::warn!(url, error = %e, "ignoring a leaf:// link"),
@@ -559,6 +569,7 @@ pub fn run(config: Config, link: Option<String>, welcome: bool) -> i32 {
     let runtime = tokio::runtime::Handle::current();
     tauri::async_runtime::set(runtime.clone());
     let first = config.target.clone();
+    let welcome = welcome || link.as_deref() == Some("leaf://");
     // Two launches in the same moment would both become the app: the second waits here
     // until the first can take launches (end of setup), then hands its path to it.
     let starting =
@@ -695,11 +706,9 @@ pub fn run(config: Config, link: Option<String>, welcome: bool) -> i32 {
             // The tabs open at the last quit come back first (when asked for), then
             // what this launch names opens among them.
             tabbed::restore_session(&handle);
-            match &link {
-                Some(url) => open_link(&handle, url),
-                // Started by macOS: a link it's delivering arrives just after launch
-                // (and opens itself); with none, and no tabs reopened, the welcome page.
-                None if welcome => {
+            match link.as_deref() {
+                // Allow time for macOS to deliver a document URL after setup.
+                _ if welcome => {
                     let handle = handle.clone();
                     runtime.spawn(async move {
                         tokio::time::sleep(std::time::Duration::from_millis(750)).await;
@@ -712,6 +721,7 @@ pub fn run(config: Config, link: Option<String>, welcome: bool) -> i32 {
                         }
                     });
                 }
+                Some(url) => open_link(&handle, url),
                 None => open_window(&handle, &first),
             }
             drop(starting);
@@ -719,15 +729,18 @@ pub fn run(config: Config, link: Option<String>, welcome: bool) -> i32 {
         })
         .build(context())
         .map(|app| {
-            // Links clicked elsewhere while this app runs (macOS delivers them here).
-            app.run(|app, event| {
+            // macOS can deliver Opened before setup installs AppState. Ready
+            // follows setup, so hold cold-start URLs until then, in order.
+            #[cfg(target_os = "macos")]
+            let mut pending = Some(Vec::<tauri::Url>::new());
+            app.run(move |app, event| {
                 // Quitting keeps the open tabs for next time, when that's asked for.
                 if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = &event {
                     tabbed::save_session(app);
                 }
                 #[cfg(target_os = "macos")]
-                if let tauri::RunEvent::Opened { urls } = event {
-                    for url in urls.iter().filter(|u| u.scheme() == "leaf") {
+                for url in ready_urls(&mut pending, event) {
+                    if url.scheme() == "leaf" {
                         open_link(app, url.as_str());
                     }
                 }
@@ -742,4 +755,34 @@ pub fn run(config: Config, link: Option<String>, welcome: bool) -> i32 {
             1
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+fn ready_urls(pending: &mut Option<Vec<tauri::Url>>, event: tauri::RunEvent) -> Vec<tauri::Url> {
+    match event {
+        tauri::RunEvent::Opened { urls } => match pending {
+            Some(queue) => {
+                queue.extend(urls);
+                Vec::new()
+            }
+            None => urls,
+        },
+        tauri::RunEvent::Ready => pending.take().unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn cold_links_wait_for_setup_and_warm_links_arrive_immediately() {
+    use tauri::RunEvent::{Opened, Ready};
+    let mut pending = Some(Vec::new());
+    let bare = tauri::Url::parse("leaf://").unwrap();
+    let doc = tauri::Url::parse("leaf://open/tmp/notes.md").unwrap();
+    let opened = |url| Opened { urls: vec![url] };
+    for url in [bare.clone(), doc.clone()] {
+        assert!(ready_urls(&mut pending, opened(url)).is_empty());
+    }
+    assert_eq!(ready_urls(&mut pending, Ready), [bare, doc.clone()]);
+    assert_eq!(ready_urls(&mut pending, opened(doc.clone())), [doc]);
 }

@@ -291,3 +291,26 @@ fn help_mentions_relay_start() {
         "{err}"
     );
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "requires sandbox-exec outside an existing sandbox"]
+fn denied_launch_services_reports_an_error_before_starting_appkit() {
+    let run = |args: &[&str]| {
+        Command::new("/usr/bin/sandbox-exec")
+            .args([
+                "-p",
+                r#"(version 1)(allow default)(deny mach-lookup (global-name "com.apple.coreservices.launchservicesd"))"#,
+                env!("CARGO_BIN_EXE_leaf"),
+            ])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(run(&["--version"]).status.success());
+    for mode in ["open", "__app"] {
+        let output = run(&[mode, "."]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("macOS Launch Services"));
+    }
+}
